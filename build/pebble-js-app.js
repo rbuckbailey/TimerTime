@@ -150,11 +150,17 @@
 	  var settings = clay.getSettings(e.response, false);
 	  var dict = {
 	    KEY_FONT_STYLE: getIntegerSetting(settings, 'KEY_FONT_STYLE', 0),
+	    KEY_RING_ORDER: getIntegerSetting(settings, 'KEY_RING_ORDER', 1),
+	    KEY_RING_DITHER: getIntegerSetting(settings, 'KEY_RING_DITHER', 0),
+	    KEY_RING_DITHER_PERCENT: getIntegerSetting(settings, 'KEY_RING_DITHER_PERCENT', 50),
+	    KEY_RING_BORDER_WIDTH: getIntegerSetting(settings, 'KEY_RING_BORDER_WIDTH', 3),
 	    KEY_RING_START: getIntegerSetting(settings, 'KEY_RING_START', 0),
 	    KEY_RING_DIR: getIntegerSetting(settings, 'KEY_RING_DIR', 0),
 	    KEY_CLOCK_POS: getIntegerSetting(settings, 'KEY_CLOCK_POS', 0),
 	    KEY_CLOCK_FORMAT: getIntegerSetting(settings, 'KEY_CLOCK_FORMAT', 0),
-	    KEY_PIN_THRESHOLD: getIntegerSetting(settings, 'KEY_PIN_THRESHOLD', 30)
+	    KEY_PIN_THRESHOLD: getIntegerSetting(settings, 'KEY_PIN_THRESHOLD', 30),
+	    KEY_ALARM_VIBRATION: getIntegerSetting(settings, 'KEY_ALARM_VIBRATION', 2),
+	    KEY_SNOOZE_MINUTES: getIntegerSetting(settings, 'KEY_SNOOZE_MINUTES', 1)
 	  };
 	
 	  if (managerSnapshotReady) {
@@ -468,7 +474,7 @@
 /* 5 */
 /***/ (function(module, exports) {
 
-	module.exports = {"KEY_CLOCK_FORMAT":211,"KEY_CLOCK_POS":103,"KEY_FONT_STYLE":100,"KEY_MANAGER_DATA":209,"KEY_PALETTE_COLORS":206,"KEY_PALETTE_COUNT":207,"KEY_PALETTE_ORDER":105,"KEY_PIN_ACTION":200,"KEY_PIN_ID":201,"KEY_PIN_THRESHOLD":104,"KEY_PIN_TIMESTAMP":202,"KEY_PIN_TITLE":203,"KEY_PRESET_DATA":208,"KEY_REQUEST_MANAGER":210,"KEY_RING_DIR":102,"KEY_RING_START":101}
+	module.exports = {"KEY_ALARM_VIBRATION":213,"KEY_CLOCK_FORMAT":211,"KEY_CLOCK_POS":103,"KEY_FONT_STYLE":100,"KEY_MANAGER_DATA":209,"KEY_PALETTE_COLORS":206,"KEY_PALETTE_COUNT":207,"KEY_PALETTE_ORDER":105,"KEY_PIN_ACTION":200,"KEY_PIN_ID":201,"KEY_PIN_THRESHOLD":104,"KEY_PIN_TIMESTAMP":202,"KEY_PIN_TITLE":203,"KEY_PRESET_DATA":208,"KEY_REQUEST_MANAGER":210,"KEY_RING_BORDER_WIDTH":217,"KEY_RING_DIR":102,"KEY_RING_DITHER":215,"KEY_RING_DITHER_PERCENT":216,"KEY_RING_ORDER":212,"KEY_RING_START":101,"KEY_SNOOZE_MINUTES":214}
 
 /***/ }),
 /* 6 */
@@ -529,6 +535,46 @@
 	      },
 	      {
 	        "type": "select",
+	        "messageKey": "KEY_RING_ORDER",
+	        "label": "Timer Ring Order",
+	        "defaultValue": "1",
+	        "options": [
+	          { "label": "Ascending (lowest remaining on edge)", "value": "0" },
+	          { "label": "Descending (highest remaining on edge)", "value": "1" }
+	        ]
+	      },
+	      {
+	        "type": "select",
+	        "messageKey": "KEY_RING_DITHER",
+	        "label": "Unfilled Ring Dither",
+	        "defaultValue": "0",
+	        "options": [
+	          { "label": "Black + Timer Color", "value": "0" },
+	          { "label": "White + Timer Color", "value": "1" }
+	        ]
+	      },
+	      {
+	        "type": "slider",
+	        "messageKey": "KEY_RING_DITHER_PERCENT",
+	        "label": "Dither Timer Color (%)",
+	        "description": "Percentage of unfilled track pixels shown in the timer color; the rest use the selected black or white contrast.",
+	        "defaultValue": 50,
+	        "min": 0,
+	        "max": 100,
+	        "step": 1
+	      },
+	      {
+	        "type": "slider",
+	        "messageKey": "KEY_RING_BORDER_WIDTH",
+	        "label": "Ring Border Thickness (Pixels)",
+	        "description": "Thicker solid borders separate the timer-colored progress from the dimmed track.",
+	        "defaultValue": 3,
+	        "min": 1,
+	        "max": 5,
+	        "step": 1
+	      },
+	      {
+	        "type": "select",
 	        "messageKey": "KEY_RING_START",
 	        "label": "Ring Start Position",
 	        "defaultValue": "0",
@@ -548,6 +594,37 @@
 	          { "label": "Clockwise", "value": "0" },
 	          { "label": "Counter-Clockwise", "value": "1" }
 	        ]
+	      }
+	    ]
+	  },
+	  {
+	    "type": "section",
+	    "items": [
+	      {
+	        "type": "heading",
+	        "defaultValue": "Timer Alerts"
+	      },
+	      {
+	        "type": "select",
+	        "messageKey": "KEY_ALARM_VIBRATION",
+	        "label": "Alarm Vibration Pattern",
+	        "description": "Repeats the selected built-in pattern until the alarm is handled.",
+	        "defaultValue": "2",
+	        "options": [
+	          { "label": "Short Pulse", "value": "0" },
+	          { "label": "Long Pulse", "value": "1" },
+	          { "label": "Double Pulse", "value": "2" }
+	        ]
+	      },
+	      {
+	        "type": "slider",
+	        "messageKey": "KEY_SNOOZE_MINUTES",
+	        "label": "Snooze Duration (Minutes)",
+	        "description": "Automatic snoozing deducts the 15-second response window from this duration.",
+	        "defaultValue": 1,
+	        "min": 1,
+	        "max": 15,
+	        "step": 1
 	      }
 	    ]
 	  },

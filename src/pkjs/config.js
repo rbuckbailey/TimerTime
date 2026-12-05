@@ -53,6 +53,46 @@ module.exports = [
       },
       {
         "type": "select",
+        "messageKey": "KEY_RING_ORDER",
+        "label": "Timer Ring Order",
+        "defaultValue": "1",
+        "options": [
+          { "label": "Ascending (lowest remaining on edge)", "value": "0" },
+          { "label": "Descending (highest remaining on edge)", "value": "1" }
+        ]
+      },
+      {
+        "type": "select",
+        "messageKey": "KEY_RING_DITHER",
+        "label": "Unfilled Ring Dither",
+        "defaultValue": "0",
+        "options": [
+          { "label": "Black + Timer Color", "value": "0" },
+          { "label": "White + Timer Color", "value": "1" }
+        ]
+      },
+      {
+        "type": "slider",
+        "messageKey": "KEY_RING_DITHER_PERCENT",
+        "label": "Dither Timer Color (%)",
+        "description": "Percentage of unfilled track pixels shown in the timer color; the rest use the selected black or white contrast.",
+        "defaultValue": 50,
+        "min": 0,
+        "max": 100,
+        "step": 1
+      },
+      {
+        "type": "slider",
+        "messageKey": "KEY_RING_BORDER_WIDTH",
+        "label": "Ring Border Thickness (Pixels)",
+        "description": "Thicker solid borders separate the timer-colored progress from the dimmed track.",
+        "defaultValue": 3,
+        "min": 1,
+        "max": 5,
+        "step": 1
+      },
+      {
+        "type": "select",
         "messageKey": "KEY_RING_START",
         "label": "Ring Start Position",
         "defaultValue": "0",
@@ -72,6 +112,37 @@ module.exports = [
           { "label": "Clockwise", "value": "0" },
           { "label": "Counter-Clockwise", "value": "1" }
         ]
+      }
+    ]
+  },
+  {
+    "type": "section",
+    "items": [
+      {
+        "type": "heading",
+        "defaultValue": "Timer Alerts"
+      },
+      {
+        "type": "select",
+        "messageKey": "KEY_ALARM_VIBRATION",
+        "label": "Alarm Vibration Pattern",
+        "description": "Repeats the selected built-in pattern until the alarm is handled.",
+        "defaultValue": "2",
+        "options": [
+          { "label": "Short Pulse", "value": "0" },
+          { "label": "Long Pulse", "value": "1" },
+          { "label": "Double Pulse", "value": "2" }
+        ]
+      },
+      {
+        "type": "slider",
+        "messageKey": "KEY_SNOOZE_MINUTES",
+        "label": "Snooze Duration (Minutes)",
+        "description": "Automatic snoozing deducts the 15-second response window from this duration.",
+        "defaultValue": 1,
+        "min": 1,
+        "max": 15,
+        "step": 1
       }
     ]
   },

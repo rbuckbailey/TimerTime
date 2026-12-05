@@ -54,11 +54,17 @@ Pebble.addEventListener('webviewclosed', function(e) {
   var settings = clay.getSettings(e.response, false);
   var dict = {
     KEY_FONT_STYLE: getIntegerSetting(settings, 'KEY_FONT_STYLE', 0),
+    KEY_RING_ORDER: getIntegerSetting(settings, 'KEY_RING_ORDER', 1),
+    KEY_RING_DITHER: getIntegerSetting(settings, 'KEY_RING_DITHER', 0),
+    KEY_RING_DITHER_PERCENT: getIntegerSetting(settings, 'KEY_RING_DITHER_PERCENT', 50),
+    KEY_RING_BORDER_WIDTH: getIntegerSetting(settings, 'KEY_RING_BORDER_WIDTH', 3),
     KEY_RING_START: getIntegerSetting(settings, 'KEY_RING_START', 0),
     KEY_RING_DIR: getIntegerSetting(settings, 'KEY_RING_DIR', 0),
     KEY_CLOCK_POS: getIntegerSetting(settings, 'KEY_CLOCK_POS', 0),
     KEY_CLOCK_FORMAT: getIntegerSetting(settings, 'KEY_CLOCK_FORMAT', 0),
-    KEY_PIN_THRESHOLD: getIntegerSetting(settings, 'KEY_PIN_THRESHOLD', 30)
+    KEY_PIN_THRESHOLD: getIntegerSetting(settings, 'KEY_PIN_THRESHOLD', 30),
+    KEY_ALARM_VIBRATION: getIntegerSetting(settings, 'KEY_ALARM_VIBRATION', 2),
+    KEY_SNOOZE_MINUTES: getIntegerSetting(settings, 'KEY_SNOOZE_MINUTES', 1)
   };
 
   if (managerSnapshotReady) {

@@ -5,6 +5,10 @@ static Layer *s_canvas_layer;
 
 static AppSettings s_settings;
 static ClockFormat s_clock_format = CLOCK_FORMAT_SYSTEM;
+static RingOrder s_ring_order = RING_ORDER_DESCENDING;
+static RingDitherStyle s_ring_dither_style = RING_DITHER_BLACK;
+static uint8_t s_ring_dither_percent = 50;
+static uint8_t s_ring_border_width = RING_BORDER_WIDTH_DEFAULT;
 static SavedTimer s_saved[MAX_SAVED_TIMERS];
 static int s_saved_count = 0;
 
@@ -36,12 +40,45 @@ static bool s_paused_menu_open = false; // Cancel / Delete / Resume overlay
 
 // Alarm banner state
 static bool s_alarm_ringing = false;
+static bool s_alarm_action_suppress_repeats = false;
 static uint8_t s_alarm_color_idx = 0;
+static ActiveTimer s_alarm_timer;
+static bool s_alarm_timer_valid = false;
+static time_t s_alarm_started_at = 0;
+static AlarmVibration s_alarm_vibration = ALARM_VIBE_DOUBLE;
+static uint8_t s_snooze_minutes = 1;
 
 static uint32_t get_remaining_sec(const ActiveTimer *t, time_t now) {
   if (t->is_paused) return t->paused_rem_sec;
   if (t->target_ts <= now) return 0;
   return (uint32_t)(t->target_ts - now);
+}
+
+static void play_alarm_vibration(void) {
+  switch (s_alarm_vibration) {
+    case ALARM_VIBE_SHORT:
+      vibes_short_pulse();
+      break;
+    case ALARM_VIBE_LONG:
+      vibes_long_pulse();
+      break;
+    case ALARM_VIBE_DOUBLE:
+    default:
+      vibes_double_pulse();
+      break;
+  }
+}
+
+static void start_alarm(const ActiveTimer *timer, time_t now) {
+  s_alarm_timer_valid = timer != NULL;
+  if (timer) {
+    s_alarm_timer = *timer;
+    s_alarm_color_idx = timer->color_idx;
+  }
+  s_alarm_started_at = now;
+  s_alarm_ringing = true;
+  play_alarm_vibration();
+  if (s_canvas_layer) layer_mark_dirty(s_canvas_layer);
 }
 
 static void sort_active_timers_ascending(time_t now) {
@@ -147,10 +184,56 @@ static void start_timer_instance(uint32_t duration_sec, uint8_t color_idx, bool 
   layer_mark_dirty(s_canvas_layer);
 }
 
+static void stop_alarm(void) {
+  s_alarm_ringing = false;
+  s_alarm_timer_valid = false;
+  vibes_cancel();
+  layer_mark_dirty(s_canvas_layer);
+}
+
+static void repeat_alarm_timer(void) {
+  if (!s_alarm_timer_valid || s_alarm_timer.total_sec == 0) {
+    APP_LOG(APP_LOG_LEVEL_ERROR, "Cannot repeat alarm: expired timer data is unavailable");
+    stop_alarm();
+    return;
+  }
+
+  ActiveTimer timer = s_alarm_timer;
+  s_alarm_ringing = false;
+  s_alarm_timer_valid = false;
+  vibes_cancel();
+  s_editing_active_idx = -1;
+  start_timer_instance(timer.total_sec, timer.color_idx, timer.is_once_only);
+}
+
+static void snooze_alarm(bool subtract_response_time) {
+  if (!s_alarm_ringing) return;
+
+  uint32_t duration = (uint32_t)s_snooze_minutes * 60;
+  if (subtract_response_time) {
+    time_t now = time(NULL);
+    uint32_t elapsed = now > s_alarm_started_at ?
+      (uint32_t)(now - s_alarm_started_at) : 0;
+    duration = elapsed >= duration ? 1 : duration - elapsed;
+  }
+
+  uint8_t color_idx = s_alarm_color_idx;
+  s_alarm_ringing = false;
+  s_alarm_timer_valid = false;
+  vibes_cancel();
+  s_editing_active_idx = -1;
+  start_timer_instance(duration, color_idx, true);
+}
+
 static void remove_active_timer(int idx) {
   if (idx < 0 || idx >= s_active_count) return;
   if (s_active[idx].pin_sent) {
     timeline_send_pin_action(2, s_active[idx].id, 0, 0);
+  }
+  if (s_editing_active_idx == idx) {
+    s_editing_active_idx = -1;
+  } else if (s_editing_active_idx > idx) {
+    s_editing_active_idx--;
   }
   for (int i = idx; i < s_active_count - 1; i++) {
     s_active[i] = s_active[i + 1];
@@ -419,19 +502,27 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
 
   // Always render active concentric timer rings on EVERY screen
   uint32_t preview_sec = (uint32_t)(s_edit_hours * 3600 + s_edit_minutes * 60 + s_edit_seconds);
-  render_active_rings(ctx, bounds, s_active, s_active_count, &s_settings, now,
+  render_active_rings(ctx, bounds, s_active, s_active_count, &s_settings, s_ring_order,
+                      s_ring_dither_style, s_ring_dither_percent, s_ring_border_width, now,
                       preview_sec, s_edit_color_idx, (s_screen == SCREEN_CREATOR));
 
-  // Optional edge clock (breaks the outer rings)
-  render_edge_clock(ctx, bounds, (EdgeClockPos)s_settings.clock_pos, GColorLightGray, s_clock_format);
+  RingMaskState ring_mask;
+  render_rings_prepare_mask(bounds, s_active, s_active_count, &s_settings, s_ring_order,
+                            s_ring_dither_style, s_ring_dither_percent, s_ring_border_width, now,
+                            preview_sec, s_edit_color_idx, (s_screen == SCREEN_CREATOR),
+                            &ring_mask);
+  render_edge_clock(ctx, bounds, (EdgeClockPos)s_settings.clock_pos, s_clock_format,
+                    (DigitFontStyle)s_settings.font_style, &ring_mask);
 
   if (s_alarm_ringing) {
     GPoint center = grect_center_point(&bounds);
     graphics_context_set_fill_color(ctx, palette_get_color(&s_settings, s_alarm_color_idx));
-    graphics_fill_circle(ctx, center, 46);
+    graphics_fill_circle(ctx, center, 58);
     graphics_context_set_text_color(ctx, GColorBlack);
-    graphics_draw_text(ctx, "TIME'S UP!\nPress Any Key", fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
-                       GRect(center.x - 44, center.y - 22, 88, 44), GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
+    graphics_draw_text(ctx, "TIME'S UP!\nUP: Repeat\nDOWN: Snooze\nSEL/BACK: Dismiss",
+                       fonts_get_system_font(FONT_KEY_GOTHIC_14),
+                       GRect(center.x - 56, center.y - 36, 112, 72),
+                       GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
     return;
   }
 
@@ -452,14 +543,25 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
 
 static void dismiss_alarm_if_ringing(void) {
   if (s_alarm_ringing) {
-    s_alarm_ringing = false;
-    vibes_cancel();
-    layer_mark_dirty(s_canvas_layer);
+    stop_alarm();
   }
 }
 
+static bool should_ignore_alarm_repeat(ClickRecognizerRef recognizer) {
+  bool repeating = click_recognizer_is_repeating(recognizer);
+  if (s_alarm_ringing) return repeating;
+  if (s_alarm_action_suppress_repeats && repeating) return true;
+  if (!repeating) s_alarm_action_suppress_repeats = false;
+  return false;
+}
+
 static void up_click_handler(ClickRecognizerRef recognizer, void *context) {
-  if (s_alarm_ringing) { dismiss_alarm_if_ringing(); return; }
+  if (should_ignore_alarm_repeat(recognizer)) return;
+  if (s_alarm_ringing) {
+    s_alarm_action_suppress_repeats = true;
+    repeat_alarm_timer();
+    return;
+  }
 
   if (s_screen == SCREEN_SELECT) {
     s_confirm_delete_preset = false;
@@ -486,7 +588,12 @@ static void up_click_handler(ClickRecognizerRef recognizer, void *context) {
 }
 
 static void down_click_handler(ClickRecognizerRef recognizer, void *context) {
-  if (s_alarm_ringing) { dismiss_alarm_if_ringing(); return; }
+  if (should_ignore_alarm_repeat(recognizer)) return;
+  if (s_alarm_ringing) {
+    s_alarm_action_suppress_repeats = true;
+    snooze_alarm(false);
+    return;
+  }
 
   if (s_screen == SCREEN_SELECT) {
     s_confirm_delete_preset = false;
@@ -590,6 +697,8 @@ static void select_click_handler(ClickRecognizerRef recognizer, void *context) {
 }
 
 static void select_long_click_handler(ClickRecognizerRef recognizer, void *context) {
+  if (s_alarm_ringing) { dismiss_alarm_if_ringing(); return; }
+
   if (s_screen == SCREEN_CREATOR) {
     // Long-press SELECT cycles through the user's configured 1970s color palette
     s_edit_color_idx = palette_cycle_next(&s_settings, s_edit_color_idx);
@@ -655,23 +764,35 @@ static void click_config_provider(void *context) {
 
 static void tick_handler(struct tm *tick_time, TimeUnits units_changed) {
   time_t now = time(NULL);
+  bool alarm_was_ringing = s_alarm_ringing;
 
   if (s_edit_icon_ttl > 0) s_edit_icon_ttl--;
   if (s_color_flash_ticks > 0) s_color_flash_ticks--;
 
   bool triggered = false;
+  ActiveTimer expired_timer = {0};
   for (int i = s_active_count - 1; i >= 0; i--) {
     if (!s_active[i].is_paused && s_active[i].target_ts <= now) {
-      s_alarm_color_idx = s_active[i].color_idx;
+      if (!triggered) expired_timer = s_active[i];
       remove_active_timer(i);
       triggered = true;
     }
   }
 
-  if (triggered) {
-    s_alarm_ringing = true;
-    vibes_double_pulse();
-  } else if (s_active_count > 1 && s_featured_offset == 0) {
+  bool started_alarm = triggered && !alarm_was_ringing;
+  if (started_alarm) {
+    start_alarm(&expired_timer, now);
+  }
+
+  if (s_alarm_ringing) {
+    uint32_t elapsed = now > s_alarm_started_at ?
+      (uint32_t)(now - s_alarm_started_at) : 0;
+    if (elapsed >= ALARM_RESPONSE_TIMEOUT_SECONDS) {
+      snooze_alarm(true);
+    } else if (!started_alarm) {
+      play_alarm_vibration();
+    }
+  } else if (!triggered && s_active_count > 1 && s_featured_offset == 0) {
     sort_active_timers_ascending(now);
   }
 
@@ -792,6 +913,72 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
   Tuple *t_font = dict_find(iter, MESSAGE_KEY_KEY_FONT_STYLE);
   if (t_font) s_settings.font_style = (uint8_t)t_font->value->int32;
 
+  Tuple *t_ring_order = dict_find(iter, MESSAGE_KEY_KEY_RING_ORDER);
+  if (t_ring_order) {
+    int32_t order = t_ring_order->value->int32;
+    if (order >= RING_ORDER_ASCENDING && order <= RING_ORDER_DESCENDING) {
+      s_ring_order = (RingOrder)order;
+      persist_write_int(PERSIST_KEY_RING_ORDER, order);
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid timer ring order: %ld", (long)order);
+    }
+  }
+
+  Tuple *t_ring_dither = dict_find(iter, MESSAGE_KEY_KEY_RING_DITHER);
+  if (t_ring_dither) {
+    int32_t style = t_ring_dither->value->int32;
+    if (style >= RING_DITHER_BLACK && style <= RING_DITHER_WHITE) {
+      s_ring_dither_style = (RingDitherStyle)style;
+      persist_write_int(PERSIST_KEY_RING_DITHER, style);
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid ring dither style: %ld", (long)style);
+    }
+  }
+
+  Tuple *t_ring_dither_percent = dict_find(iter, MESSAGE_KEY_KEY_RING_DITHER_PERCENT);
+  if (t_ring_dither_percent) {
+    int32_t percent = t_ring_dither_percent->value->int32;
+    if (percent >= 0 && percent <= 100) {
+      s_ring_dither_percent = (uint8_t)percent;
+      persist_write_int(PERSIST_KEY_RING_DITHER_PERCENT, percent);
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid ring dither percentage: %ld", (long)percent);
+    }
+  }
+
+  Tuple *t_ring_border_width = dict_find(iter, MESSAGE_KEY_KEY_RING_BORDER_WIDTH);
+  if (t_ring_border_width) {
+    int32_t width = t_ring_border_width->value->int32;
+    if (width >= RING_BORDER_WIDTH_MIN && width <= RING_BORDER_WIDTH_MAX) {
+      s_ring_border_width = (uint8_t)width;
+      persist_write_int(PERSIST_KEY_RING_BORDER_WIDTH, width);
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid ring border width: %ld", (long)width);
+    }
+  }
+
+  Tuple *t_alarm_vibration = dict_find(iter, MESSAGE_KEY_KEY_ALARM_VIBRATION);
+  if (t_alarm_vibration) {
+    int32_t pattern = t_alarm_vibration->value->int32;
+    if (pattern >= ALARM_VIBE_SHORT && pattern <= ALARM_VIBE_DOUBLE) {
+      s_alarm_vibration = (AlarmVibration)pattern;
+      persist_write_int(PERSIST_KEY_ALARM_VIBE, pattern);
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid alarm vibration: %ld", (long)pattern);
+    }
+  }
+
+  Tuple *t_snooze = dict_find(iter, MESSAGE_KEY_KEY_SNOOZE_MINUTES);
+  if (t_snooze) {
+    int32_t minutes = t_snooze->value->int32;
+    if (minutes >= 1 && minutes <= 15) {
+      s_snooze_minutes = (uint8_t)minutes;
+      persist_write_int(PERSIST_KEY_SNOOZE_MINUTES, minutes);
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid snooze duration: %ld", (long)minutes);
+    }
+  }
+
   Tuple *t_start = dict_find(iter, MESSAGE_KEY_KEY_RING_START);
   if (t_start) s_settings.ring_start = (uint8_t)t_start->value->int32;
 
@@ -840,20 +1027,48 @@ static void init(void) {
       s_clock_format = (ClockFormat)format;
     }
   }
+  if (persist_exists(PERSIST_KEY_RING_ORDER)) {
+    int order = persist_read_int(PERSIST_KEY_RING_ORDER);
+    if (order >= RING_ORDER_ASCENDING && order <= RING_ORDER_DESCENDING) {
+      s_ring_order = (RingOrder)order;
+    }
+  }
+  if (persist_exists(PERSIST_KEY_RING_DITHER)) {
+    int style = persist_read_int(PERSIST_KEY_RING_DITHER);
+    if (style >= RING_DITHER_BLACK && style <= RING_DITHER_WHITE) {
+      s_ring_dither_style = (RingDitherStyle)style;
+    }
+  }
+  if (persist_exists(PERSIST_KEY_RING_DITHER_PERCENT)) {
+    int percent = persist_read_int(PERSIST_KEY_RING_DITHER_PERCENT);
+    if (percent >= 0 && percent <= 100) {
+      s_ring_dither_percent = (uint8_t)percent;
+    }
+  }
+  if (persist_exists(PERSIST_KEY_RING_BORDER_WIDTH)) {
+    int width = persist_read_int(PERSIST_KEY_RING_BORDER_WIDTH);
+    if (width >= RING_BORDER_WIDTH_MIN && width <= RING_BORDER_WIDTH_MAX) {
+      s_ring_border_width = (uint8_t)width;
+    }
+  }
+  if (persist_exists(PERSIST_KEY_ALARM_VIBE)) {
+    int pattern = persist_read_int(PERSIST_KEY_ALARM_VIBE);
+    if (pattern >= ALARM_VIBE_SHORT && pattern <= ALARM_VIBE_DOUBLE) {
+      s_alarm_vibration = (AlarmVibration)pattern;
+    }
+  }
+  if (persist_exists(PERSIST_KEY_SNOOZE_MINUTES)) {
+    int minutes = persist_read_int(PERSIST_KEY_SNOOZE_MINUTES);
+    if (minutes >= 1 && minutes <= 15) {
+      s_snooze_minutes = (uint8_t)minutes;
+    }
+  }
 
   if (s_active_count > 0) {
     s_screen = SCREEN_RUNNING;
   } else {
     s_screen = SCREEN_SELECT;
     s_select_index = 0; // Default to '+'
-  }
-
-  if (launch_reason() == APP_LAUNCH_WAKEUP) {
-    WakeupId id = 0;
-    int32_t cookie = 0;
-    wakeup_get_launch_event(&id, &cookie);
-    s_alarm_ringing = true;
-    vibes_double_pulse();
   }
 
   s_main_window = window_create();
@@ -867,6 +1082,39 @@ static void init(void) {
   tick_timer_service_subscribe(SECOND_UNIT, tick_handler);
   app_message_register_inbox_received(inbox_received_callback);
   app_message_open(256, 256);
+
+  if (launch_reason() == APP_LAUNCH_WAKEUP) {
+    WakeupId id = 0;
+    int32_t cookie = 0;
+    wakeup_get_launch_event(&id, &cookie);
+    ActiveTimer expired_timer = {0};
+    int expired_index = -1;
+    time_t now = time(NULL);
+    for (int i = 0; i < s_active_count; i++) {
+      if (s_active[i].id == (uint32_t)cookie) {
+        expired_timer = s_active[i];
+        expired_index = i;
+        break;
+      }
+    }
+    if (expired_index < 0) {
+      for (int i = 0; i < s_active_count; i++) {
+        if (!s_active[i].is_paused && s_active[i].target_ts <= now) {
+          expired_timer = s_active[i];
+          expired_index = i;
+          APP_LOG(APP_LOG_LEVEL_WARNING, "Wakeup cookie did not match; using expired timer");
+          break;
+        }
+      }
+    }
+    if (expired_index >= 0) {
+      remove_active_timer(expired_index);
+      start_alarm(&expired_timer, now);
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Wakeup timer data was unavailable for alarm");
+      start_alarm(NULL, now);
+    }
+  }
 }
 
 static void deinit(void) {

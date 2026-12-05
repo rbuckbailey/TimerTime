@@ -37,7 +37,13 @@
       "KEY_PRESET_DATA": 208,
       "KEY_MANAGER_DATA": 209,
       "KEY_REQUEST_MANAGER": 210,
-      "KEY_CLOCK_FORMAT": 211
+      "KEY_CLOCK_FORMAT": 211,
+      "KEY_RING_ORDER": 212,
+      "KEY_ALARM_VIBRATION": 213,
+      "KEY_SNOOZE_MINUTES": 214,
+      "KEY_RING_DITHER": 215,
+      "KEY_RING_DITHER_PERCENT": 216,
+      "KEY_RING_BORDER_WIDTH": 217
     },
     "resources": {
       "media": []

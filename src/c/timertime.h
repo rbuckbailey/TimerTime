@@ -16,6 +16,18 @@
 #define PERSIST_KEY_SAVED 2
 #define PERSIST_KEY_ACTIVE 3
 #define PERSIST_KEY_CLOCK_FORMAT 4
+#define PERSIST_KEY_RING_ORDER 5
+#define PERSIST_KEY_ALARM_VIBE 6
+#define PERSIST_KEY_SNOOZE_MINUTES 7
+#define PERSIST_KEY_RING_DITHER 8
+#define PERSIST_KEY_RING_DITHER_PERCENT 9
+#define PERSIST_KEY_RING_BORDER_WIDTH 10
+
+#define RING_BORDER_WIDTH_MIN 1
+#define RING_BORDER_WIDTH_MAX 5
+#define RING_BORDER_WIDTH_DEFAULT 3
+
+#define ALARM_RESPONSE_TIMEOUT_SECONDS 15
 
 typedef enum {
   SCREEN_SELECT = 0,
@@ -45,6 +57,22 @@ typedef enum {
   RING_DIR_CW = 0,
   RING_DIR_CCW = 1
 } RingDirection;
+
+typedef enum {
+  RING_ORDER_ASCENDING = 0,
+  RING_ORDER_DESCENDING = 1
+} RingOrder;
+
+typedef enum {
+  ALARM_VIBE_SHORT = 0,
+  ALARM_VIBE_LONG = 1,
+  ALARM_VIBE_DOUBLE = 2
+} AlarmVibration;
+
+typedef enum {
+  RING_DITHER_BLACK = 0,
+  RING_DITHER_WHITE = 1
+} RingDitherStyle;
 
 typedef enum {
   CLOCK_POS_TOP = 0,
@@ -85,6 +113,23 @@ typedef struct {
   uint8_t palette_count;
 } AppSettings;
 
+typedef struct {
+  GRect rect;
+  int thickness;
+  float progress;
+  RingStartPos start_pos;
+  RingDirection direction;
+  RingDitherStyle dither_style;
+  uint8_t dither_percent;
+  uint8_t border_width;
+  GColor color;
+} RingMask;
+
+typedef struct {
+  RingMask rings[MAX_ACTIVE_TIMERS + 1];
+  uint8_t count;
+} RingMaskState;
+
 // Palette & Helpers
 GColor palette_get_color(const AppSettings *settings, uint8_t palette_idx);
 const char *palette_get_name(uint8_t palette_idx);
@@ -100,7 +145,9 @@ void timeline_send_pin_action(uint8_t action, uint32_t timer_id, time_t target_t
 // Digit & Icon Rendering
 void render_time_digits(GContext *ctx, uint32_t seconds, GRect box, DigitFontStyle style, GColor color);
 void render_edit_pencil_icon(GContext *ctx, GPoint center, GColor color);
-void render_edge_clock(GContext *ctx, GRect bounds, EdgeClockPos pos, GColor color, ClockFormat format);
+void render_edge_clock(GContext *ctx, GRect bounds, EdgeClockPos pos, ClockFormat format, DigitFontStyle style, const RingMaskState *ring_mask);
 
 // Ring & Screen Rendering
-void render_active_rings(GContext *ctx, GRect bounds, const ActiveTimer *active, int active_count, const AppSettings *settings, time_t now, uint32_t preview_sec, uint8_t preview_color_idx, bool has_preview);
+void render_active_rings(GContext *ctx, GRect bounds, const ActiveTimer *active, int active_count, const AppSettings *settings, RingOrder order, RingDitherStyle dither_style, uint8_t dither_percent, uint8_t border_width, time_t now, uint32_t preview_sec, uint8_t preview_color_idx, bool has_preview);
+void render_rings_prepare_mask(GRect bounds, const ActiveTimer *active, int active_count, const AppSettings *settings, RingOrder order, RingDitherStyle dither_style, uint8_t dither_percent, uint8_t border_width, time_t now, uint32_t preview_sec, uint8_t preview_color_idx, bool has_preview, RingMaskState *mask);
+GColor render_rings_color_at_point(const RingMaskState *mask, GPoint point);
