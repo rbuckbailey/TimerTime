@@ -9,6 +9,17 @@ typedef struct {
   uint8_t palette_order[8];
 } LegacyAppSettings;
 
+typedef struct {
+  uint32_t id;
+  uint32_t total_sec;
+  time_t target_ts;
+  uint32_t paused_rem_sec;
+  bool is_paused;
+  bool is_once_only;
+  bool pin_sent;
+  uint8_t color_idx;
+} LegacyActiveTimer;
+
 static const uint8_t s_default_palette_colors[DEFAULT_PALETTE_COUNT] = {
   0xf8, // Goldenrod #FFAA00
   0xd8, // Pickle #55AA00 (quantized from #658828)
@@ -146,6 +157,27 @@ void storage_init(AppSettings *settings, SavedTimer *saved, int *saved_count, Ac
     migrate = true;
   }
 
+  if (settings->font_style > FONT_SEGMENTED_LCD) {
+    settings->font_style = FONT_DOT_MATRIX;
+    migrate = true;
+  }
+  if (settings->ring_start > RING_START_LEFT) {
+    settings->ring_start = RING_START_TOP;
+    migrate = true;
+  }
+  if (settings->ring_dir > RING_DIR_CCW) {
+    settings->ring_dir = RING_DIR_CW;
+    migrate = true;
+  }
+  if (settings->clock_pos > CLOCK_POS_OFF) {
+    settings->clock_pos = CLOCK_POS_TOP;
+    migrate = true;
+  }
+  if (settings->pin_threshold_min > 120) {
+    settings->pin_threshold_min = 30;
+    migrate = true;
+  }
+
   *saved_count = 0;
   if (persist_exists(PERSIST_KEY_SAVED)) {
     int bytes = persist_read_data(PERSIST_KEY_SAVED, saved, sizeof(SavedTimer) * MAX_SAVED_TIMERS);
@@ -161,9 +193,37 @@ void storage_init(AppSettings *settings, SavedTimer *saved, int *saved_count, Ac
 
   *active_count = 0;
   if (persist_exists(PERSIST_KEY_ACTIVE)) {
-    int bytes = persist_read_data(PERSIST_KEY_ACTIVE, active, sizeof(ActiveTimer) * MAX_ACTIVE_TIMERS);
-    *active_count = bytes / sizeof(ActiveTimer);
-    if (*active_count > MAX_ACTIVE_TIMERS) *active_count = MAX_ACTIVE_TIMERS;
+    if (persist_exists(PERSIST_KEY_ACTIVE_VERSION) &&
+        persist_read_int(PERSIST_KEY_ACTIVE_VERSION) >= 1) {
+      int bytes = persist_read_data(PERSIST_KEY_ACTIVE, active,
+                                    sizeof(ActiveTimer) * MAX_ACTIVE_TIMERS);
+      *active_count = bytes / sizeof(ActiveTimer);
+      if (*active_count > MAX_ACTIVE_TIMERS) *active_count = MAX_ACTIVE_TIMERS;
+    } else {
+      LegacyActiveTimer legacy[MAX_ACTIVE_TIMERS] = {0};
+      int bytes = persist_read_data(PERSIST_KEY_ACTIVE, legacy,
+                                    sizeof(legacy));
+      *active_count = bytes / sizeof(LegacyActiveTimer);
+      if (*active_count > MAX_ACTIVE_TIMERS) *active_count = MAX_ACTIVE_TIMERS;
+      for (int i = 0; i < *active_count; i++) {
+        active[i].id = legacy[i].id;
+        active[i].total_sec = legacy[i].total_sec;
+        active[i].target_ts = legacy[i].target_ts;
+        active[i].paused_rem_sec = legacy[i].paused_rem_sec;
+        active[i].is_paused = legacy[i].is_paused;
+        active[i].is_once_only = legacy[i].is_once_only;
+        active[i].pin_sent = legacy[i].pin_sent;
+        active[i].color_idx = legacy[i].color_idx;
+        for (int preset_idx = 0; preset_idx < *saved_count; preset_idx++) {
+          if (!active[i].is_once_only &&
+              saved[preset_idx].duration_sec == active[i].total_sec) {
+            active[i].preset_duration_sec = active[i].total_sec;
+            break;
+          }
+        }
+      }
+      migrate = true;
+    }
   }
 
   if (migrate) {
@@ -189,6 +249,7 @@ void storage_save_all(const AppSettings *settings, const SavedTimer *saved, int 
   } else {
     persist_delete(PERSIST_KEY_ACTIVE);
   }
+  persist_write_int(PERSIST_KEY_ACTIVE_VERSION, 1);
 }
 
 void storage_schedule_next_wakeup(const ActiveTimer *active, int active_count) {

@@ -36,7 +36,9 @@ static GColor ring_dither_color(const RingMask *ring, int x, int y) {
 }
 
 static int ring_effective_border_width(const RingMask *ring) {
-  int width = ring->border_width;
+  int width = (ring->border_width * ring->thickness + TIMER_RING_BAND_PX / 2) /
+              TIMER_RING_BAND_PX;
+  if (width < 1) width = 1;
   if (width > ring->thickness) width = ring->thickness;
   return width;
 }
@@ -272,10 +274,12 @@ GRect render_rings_get_inner_bounds(GRect bounds, int active_count, bool has_pre
 typedef struct {
   const ActiveTimer *timer;
   uint32_t remaining;
+  float percent_complete;
 } RingOrderEntry;
 
 void render_rings_prepare_mask(GRect bounds, const ActiveTimer *active, int active_count,
                                const AppSettings *settings, RingOrder order,
+                               RingSortMetric metric,
                                RingDitherStyle dither_style, uint8_t dither_percent,
                                uint8_t border_width,
                                time_t now, uint32_t preview_sec,
@@ -288,16 +292,35 @@ void render_rings_prepare_mask(GRect bounds, const ActiveTimer *active, int acti
   for (int i = 0; i < active_count; i++) {
     ordered[i].timer = &active[i];
     ordered[i].remaining = ring_time_remaining(&active[i], now);
+    uint32_t bounded_remaining = ordered[i].remaining;
+    if (bounded_remaining > active[i].total_sec) {
+      bounded_remaining = active[i].total_sec;
+    }
+    ordered[i].percent_complete = active[i].total_sec > 0
+      ? 100.0f * (active[i].total_sec - bounded_remaining) / active[i].total_sec
+      : 0.0f;
   }
 
-  // Use one remaining-time snapshot so ring placement is independent of timer-list order.
+  // Use one time snapshot so ring placement is independent of timer-list order.
   for (int i = 1; i < active_count; i++) {
     RingOrderEntry entry = ordered[i];
     int j = i - 1;
     while (j >= 0) {
-      bool move_previous = order == RING_ORDER_ASCENDING
-        ? ordered[j].remaining > entry.remaining
-        : ordered[j].remaining < entry.remaining;
+      bool previous_greater;
+      bool equal;
+      if (metric == RING_SORT_TIME_LEFT) {
+        previous_greater = ordered[j].remaining > entry.remaining;
+        equal = ordered[j].remaining == entry.remaining;
+      } else if (metric == RING_SORT_FULL_LENGTH) {
+        previous_greater = ordered[j].timer->total_sec > entry.timer->total_sec;
+        equal = ordered[j].timer->total_sec == entry.timer->total_sec;
+      } else {
+        previous_greater = ordered[j].percent_complete > entry.percent_complete;
+        equal = ordered[j].percent_complete == entry.percent_complete;
+      }
+      bool move_previous = !equal && (order == RING_ORDER_ASCENDING
+        ? previous_greater
+        : !previous_greater);
       if (!move_previous) break;
       ordered[j + 1] = ordered[j];
       j--;
@@ -541,12 +564,13 @@ GColor render_rings_color_at_point(const RingMaskState *mask, GPoint point) {
 
 void render_active_rings(GContext *ctx, GRect bounds, const ActiveTimer *active, int active_count,
                          const AppSettings *settings, RingOrder order,
+                         RingSortMetric metric,
                          RingDitherStyle dither_style, uint8_t dither_percent,
                          uint8_t border_width,
                          time_t now, uint32_t preview_sec,
                          uint8_t preview_color_idx, bool has_preview) {
   RingMaskState mask;
-  render_rings_prepare_mask(bounds, active, active_count, settings, order, dither_style,
+  render_rings_prepare_mask(bounds, active, active_count, settings, order, metric, dither_style,
                             dither_percent, border_width,
                             now, preview_sec,
                             preview_color_idx, has_preview, &mask);

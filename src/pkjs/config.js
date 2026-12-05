@@ -21,6 +21,27 @@ module.exports = [
         ]
       },
       {
+        "type": "toggle",
+        "messageKey": "KEY_LCD_REAL_LIGHT",
+        "label": "Real Light LCD",
+        "description": "Give lit segments and dots a bright surface with a pure-white core.",
+        "defaultValue": false
+      },
+      {
+        "type": "select",
+        "messageKey": "KEY_PRIMARY_TINT",
+        "label": "Primary Timer Tint",
+        "description": "Tint the featured timer; secondary timers keep their configured palette colors.",
+        "defaultValue": "0",
+        "options": [
+          { "label": "White", "value": "0" },
+          { "label": "Red", "value": "1" },
+          { "label": "Amber", "value": "2" },
+          { "label": "Green", "value": "3" },
+          { "label": "Cyan", "value": "4" }
+        ]
+      },
+      {
         "type": "select",
         "messageKey": "KEY_CLOCK_POS",
         "label": "Edge Clock Position",
@@ -41,6 +62,27 @@ module.exports = [
           { "label": "12-hour (h:mm)", "value": "1" },
           { "label": "24-hour (hh:mm)", "value": "2" }
         ]
+      },
+      {
+        "type": "slider",
+        "messageKey": "KEY_CLOCK_SIZE",
+        "label": "Edge Clock Size (%)",
+        "description": "100% fills the ring band with a small margin based on the configured ring border width.",
+        "defaultValue": 100,
+        "min": 50,
+        "max": 100,
+        "step": 5
+      },
+      {
+        "type": "select",
+        "messageKey": "KEY_CLOCK_ALIGN",
+        "label": "Edge Clock Alignment",
+        "defaultValue": "1",
+        "options": [
+          { "label": "Inner edge", "value": "0" },
+          { "label": "Center", "value": "1" },
+          { "label": "Outer edge", "value": "2" }
+        ]
       }
     ]
   },
@@ -53,12 +95,24 @@ module.exports = [
       },
       {
         "type": "select",
+        "messageKey": "KEY_RING_SORT_METRIC",
+        "label": "Ring Sort Metric",
+        "defaultValue": "0",
+        "options": [
+          { "label": "Percent Complete", "value": "0" },
+          { "label": "Time Left", "value": "1" },
+          { "label": "Full Length", "value": "2" }
+        ]
+      },
+      {
+        "type": "select",
         "messageKey": "KEY_RING_ORDER",
-        "label": "Timer Ring Order",
+        "label": "Ring Order Direction",
+        "description": "Sort the rings in ascending or descending order by the selected metric.",
         "defaultValue": "1",
         "options": [
-          { "label": "Ascending (lowest remaining on edge)", "value": "0" },
-          { "label": "Descending (highest remaining on edge)", "value": "1" }
+          { "label": "Ascending", "value": "0" },
+          { "label": "Descending", "value": "1" }
         ]
       },
       {
@@ -133,6 +187,13 @@ module.exports = [
           { "label": "Long Pulse", "value": "1" },
           { "label": "Double Pulse", "value": "2" }
         ]
+      },
+      {
+        "type": "toggle",
+        "messageKey": "KEY_ALARM_FLASH",
+        "label": "Flash Timer Ring",
+        "description": "Flash the expired timer's ring white with each alarm vibration.",
+        "defaultValue": true
       },
       {
         "type": "slider",

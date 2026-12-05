@@ -49,12 +49,81 @@ function getIntegerSetting(settings, key, defaultValue) {
   return value;
 }
 
+function getBooleanSetting(settings, key, defaultValue) {
+  var value = getSettingValue(settings, key, defaultValue);
+  if (value === true || value === 1 || value === '1' || value === 'true') return 1;
+  if (value === false || value === 0 || value === '0' || value === 'false') return 0;
+  console.error('Invalid configuration value for ' + key);
+  return defaultValue ? 1 : 0;
+}
+
+function buildManagerMessage(settings) {
+  var managerData = getSettingValue(settings, 'KEY_MANAGER_DATA', '');
+  var manager;
+  try {
+    manager = JSON.parse(managerData);
+  } catch (error) {
+    console.error('Invalid timer and palette settings: ' + error);
+    return null;
+  }
+  if (!manager || !Array.isArray(manager.timers) || !Array.isArray(manager.palette) ||
+      manager.palette.length < 1 || manager.palette.length > 64 ||
+      manager.timers.length > 12) {
+    console.error('Invalid timer and palette settings');
+    return null;
+  }
+
+  var colors = [];
+  var order = [];
+  var usedIds = {};
+  for (var i = 0; i < 64; i++) colors.push(0xc0);
+  for (var j = 0; j < manager.palette.length; j++) {
+    var entry = manager.palette[j];
+    if (!entry || !isInteger(entry.id) || entry.id < 0 || entry.id >= 64 ||
+        usedIds[entry.id]) {
+      console.error('Invalid or duplicate palette color ID');
+      return null;
+    }
+    var packed = hexToPacked(entry.hex);
+    if (packed < 0) {
+      console.error('Invalid palette color: ' + entry.hex);
+      return null;
+    }
+    usedIds[entry.id] = true;
+    colors[entry.id] = packed;
+    order.push(entry.id);
+  }
+
+  var presets = [manager.timers.length];
+  for (var k = 0; k < manager.timers.length; k++) {
+    var timer = manager.timers[k];
+    if (!timer || !isInteger(timer.seconds) || timer.seconds <= 0 ||
+        timer.seconds > 4294967295 || !usedIds[timer.color]) {
+      console.error('Invalid saved timer preset');
+      return null;
+    }
+    presets.push((timer.seconds >>> 24) & 255);
+    presets.push((timer.seconds >>> 16) & 255);
+    presets.push((timer.seconds >>> 8) & 255);
+    presets.push(timer.seconds & 255);
+    presets.push(timer.color);
+  }
+
+  return {
+    KEY_PALETTE_COLORS: colors,
+    KEY_PALETTE_ORDER: order,
+    KEY_PALETTE_COUNT: order.length,
+    KEY_PRESET_DATA: presets
+  };
+}
+
 Pebble.addEventListener('webviewclosed', function(e) {
   if (!e || !e.response) return;
   var settings = clay.getSettings(e.response, false);
   var dict = {
     KEY_FONT_STYLE: getIntegerSetting(settings, 'KEY_FONT_STYLE', 0),
     KEY_RING_ORDER: getIntegerSetting(settings, 'KEY_RING_ORDER', 1),
+    KEY_RING_SORT_METRIC: getIntegerSetting(settings, 'KEY_RING_SORT_METRIC', 0),
     KEY_RING_DITHER: getIntegerSetting(settings, 'KEY_RING_DITHER', 0),
     KEY_RING_DITHER_PERCENT: getIntegerSetting(settings, 'KEY_RING_DITHER_PERCENT', 50),
     KEY_RING_BORDER_WIDTH: getIntegerSetting(settings, 'KEY_RING_BORDER_WIDTH', 3),
@@ -62,75 +131,33 @@ Pebble.addEventListener('webviewclosed', function(e) {
     KEY_RING_DIR: getIntegerSetting(settings, 'KEY_RING_DIR', 0),
     KEY_CLOCK_POS: getIntegerSetting(settings, 'KEY_CLOCK_POS', 0),
     KEY_CLOCK_FORMAT: getIntegerSetting(settings, 'KEY_CLOCK_FORMAT', 0),
+    KEY_CLOCK_SIZE: getIntegerSetting(settings, 'KEY_CLOCK_SIZE', 100),
+    KEY_CLOCK_ALIGN: getIntegerSetting(settings, 'KEY_CLOCK_ALIGN', 1),
     KEY_PIN_THRESHOLD: getIntegerSetting(settings, 'KEY_PIN_THRESHOLD', 30),
     KEY_ALARM_VIBRATION: getIntegerSetting(settings, 'KEY_ALARM_VIBRATION', 2),
-    KEY_SNOOZE_MINUTES: getIntegerSetting(settings, 'KEY_SNOOZE_MINUTES', 1)
+    KEY_SNOOZE_MINUTES: getIntegerSetting(settings, 'KEY_SNOOZE_MINUTES', 1),
+    KEY_ALARM_FLASH: getBooleanSetting(settings, 'KEY_ALARM_FLASH', true),
+    KEY_LCD_REAL_LIGHT: getBooleanSetting(settings, 'KEY_LCD_REAL_LIGHT', false),
+    KEY_PRIMARY_TINT: getIntegerSetting(settings, 'KEY_PRIMARY_TINT', 0)
   };
+  var managerDict = null;
 
   if (managerSnapshotReady) {
-    var managerData = getSettingValue(settings, 'KEY_MANAGER_DATA', '');
-    var manager;
-    try {
-      manager = JSON.parse(managerData);
-    } catch (error) {
-      console.error('Invalid timer and palette settings: ' + error);
-      return;
-    }
-    if (!manager || !Array.isArray(manager.timers) || !Array.isArray(manager.palette) ||
-        manager.palette.length < 1 || manager.palette.length > 64 ||
-        manager.timers.length > 12) {
-      console.error('Invalid timer and palette settings');
-      return;
-    }
-
-    var colors = [];
-    var order = [];
-    var usedIds = {};
-    for (var i = 0; i < 64; i++) colors.push(0xc0);
-    for (var j = 0; j < manager.palette.length; j++) {
-      var entry = manager.palette[j];
-      if (!entry || !isInteger(entry.id) || entry.id < 0 || entry.id >= 64 ||
-          usedIds[entry.id]) {
-        console.error('Invalid or duplicate palette color ID');
-        return;
-      }
-      var packed = hexToPacked(entry.hex);
-      if (packed < 0) {
-        console.error('Invalid palette color: ' + entry.hex);
-        return;
-      }
-      usedIds[entry.id] = true;
-      colors[entry.id] = packed;
-      order.push(entry.id);
-    }
-
-    var presets = [manager.timers.length];
-    for (var k = 0; k < manager.timers.length; k++) {
-      var timer = manager.timers[k];
-      if (!timer || !isInteger(timer.seconds) || timer.seconds <= 0 ||
-          timer.seconds > 4294967295 || !usedIds[timer.color]) {
-        console.error('Invalid saved timer preset');
-        return;
-      }
-      presets.push((timer.seconds >>> 24) & 255);
-      presets.push((timer.seconds >>> 16) & 255);
-      presets.push((timer.seconds >>> 8) & 255);
-      presets.push(timer.seconds & 255);
-      presets.push(timer.color);
-    }
-
-    dict.KEY_PALETTE_COLORS = colors;
-    dict.KEY_PALETTE_ORDER = order;
-    dict.KEY_PALETTE_COUNT = order.length;
-    dict.KEY_PRESET_DATA = presets;
+    managerDict = buildManagerMessage(settings);
   } else {
     console.error('Timer and palette changes were not saved because watch data could not be synced');
   }
 
   Pebble.sendAppMessage(dict, function() {
-    console.log('Saved timer and palette settings');
+    console.log('Saved app settings');
+    if (!managerDict) return;
+    Pebble.sendAppMessage(managerDict, function() {
+      console.log('Saved timer and palette settings');
+    }, function(error) {
+      console.error('Failed to send timer and palette settings: ' + JSON.stringify(error));
+    });
   }, function(error) {
-    console.error('Failed to send settings to the watch: ' + JSON.stringify(error));
+    console.error('Failed to send app settings to the watch: ' + JSON.stringify(error));
   });
 });
 

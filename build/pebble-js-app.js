@@ -145,12 +145,81 @@
 	  return value;
 	}
 	
+	function getBooleanSetting(settings, key, defaultValue) {
+	  var value = getSettingValue(settings, key, defaultValue);
+	  if (value === true || value === 1 || value === '1' || value === 'true') return 1;
+	  if (value === false || value === 0 || value === '0' || value === 'false') return 0;
+	  console.error('Invalid configuration value for ' + key);
+	  return defaultValue ? 1 : 0;
+	}
+	
+	function buildManagerMessage(settings) {
+	  var managerData = getSettingValue(settings, 'KEY_MANAGER_DATA', '');
+	  var manager;
+	  try {
+	    manager = JSON.parse(managerData);
+	  } catch (error) {
+	    console.error('Invalid timer and palette settings: ' + error);
+	    return null;
+	  }
+	  if (!manager || !Array.isArray(manager.timers) || !Array.isArray(manager.palette) ||
+	      manager.palette.length < 1 || manager.palette.length > 64 ||
+	      manager.timers.length > 12) {
+	    console.error('Invalid timer and palette settings');
+	    return null;
+	  }
+	
+	  var colors = [];
+	  var order = [];
+	  var usedIds = {};
+	  for (var i = 0; i < 64; i++) colors.push(0xc0);
+	  for (var j = 0; j < manager.palette.length; j++) {
+	    var entry = manager.palette[j];
+	    if (!entry || !isInteger(entry.id) || entry.id < 0 || entry.id >= 64 ||
+	        usedIds[entry.id]) {
+	      console.error('Invalid or duplicate palette color ID');
+	      return null;
+	    }
+	    var packed = hexToPacked(entry.hex);
+	    if (packed < 0) {
+	      console.error('Invalid palette color: ' + entry.hex);
+	      return null;
+	    }
+	    usedIds[entry.id] = true;
+	    colors[entry.id] = packed;
+	    order.push(entry.id);
+	  }
+	
+	  var presets = [manager.timers.length];
+	  for (var k = 0; k < manager.timers.length; k++) {
+	    var timer = manager.timers[k];
+	    if (!timer || !isInteger(timer.seconds) || timer.seconds <= 0 ||
+	        timer.seconds > 4294967295 || !usedIds[timer.color]) {
+	      console.error('Invalid saved timer preset');
+	      return null;
+	    }
+	    presets.push((timer.seconds >>> 24) & 255);
+	    presets.push((timer.seconds >>> 16) & 255);
+	    presets.push((timer.seconds >>> 8) & 255);
+	    presets.push(timer.seconds & 255);
+	    presets.push(timer.color);
+	  }
+	
+	  return {
+	    KEY_PALETTE_COLORS: colors,
+	    KEY_PALETTE_ORDER: order,
+	    KEY_PALETTE_COUNT: order.length,
+	    KEY_PRESET_DATA: presets
+	  };
+	}
+	
 	Pebble.addEventListener('webviewclosed', function(e) {
 	  if (!e || !e.response) return;
 	  var settings = clay.getSettings(e.response, false);
 	  var dict = {
 	    KEY_FONT_STYLE: getIntegerSetting(settings, 'KEY_FONT_STYLE', 0),
 	    KEY_RING_ORDER: getIntegerSetting(settings, 'KEY_RING_ORDER', 1),
+	    KEY_RING_SORT_METRIC: getIntegerSetting(settings, 'KEY_RING_SORT_METRIC', 0),
 	    KEY_RING_DITHER: getIntegerSetting(settings, 'KEY_RING_DITHER', 0),
 	    KEY_RING_DITHER_PERCENT: getIntegerSetting(settings, 'KEY_RING_DITHER_PERCENT', 50),
 	    KEY_RING_BORDER_WIDTH: getIntegerSetting(settings, 'KEY_RING_BORDER_WIDTH', 3),
@@ -158,75 +227,33 @@
 	    KEY_RING_DIR: getIntegerSetting(settings, 'KEY_RING_DIR', 0),
 	    KEY_CLOCK_POS: getIntegerSetting(settings, 'KEY_CLOCK_POS', 0),
 	    KEY_CLOCK_FORMAT: getIntegerSetting(settings, 'KEY_CLOCK_FORMAT', 0),
+	    KEY_CLOCK_SIZE: getIntegerSetting(settings, 'KEY_CLOCK_SIZE', 100),
+	    KEY_CLOCK_ALIGN: getIntegerSetting(settings, 'KEY_CLOCK_ALIGN', 1),
 	    KEY_PIN_THRESHOLD: getIntegerSetting(settings, 'KEY_PIN_THRESHOLD', 30),
 	    KEY_ALARM_VIBRATION: getIntegerSetting(settings, 'KEY_ALARM_VIBRATION', 2),
-	    KEY_SNOOZE_MINUTES: getIntegerSetting(settings, 'KEY_SNOOZE_MINUTES', 1)
+	    KEY_SNOOZE_MINUTES: getIntegerSetting(settings, 'KEY_SNOOZE_MINUTES', 1),
+	    KEY_ALARM_FLASH: getBooleanSetting(settings, 'KEY_ALARM_FLASH', true),
+	    KEY_LCD_REAL_LIGHT: getBooleanSetting(settings, 'KEY_LCD_REAL_LIGHT', false),
+	    KEY_PRIMARY_TINT: getIntegerSetting(settings, 'KEY_PRIMARY_TINT', 0)
 	  };
+	  var managerDict = null;
 	
 	  if (managerSnapshotReady) {
-	    var managerData = getSettingValue(settings, 'KEY_MANAGER_DATA', '');
-	    var manager;
-	    try {
-	      manager = JSON.parse(managerData);
-	    } catch (error) {
-	      console.error('Invalid timer and palette settings: ' + error);
-	      return;
-	    }
-	    if (!manager || !Array.isArray(manager.timers) || !Array.isArray(manager.palette) ||
-	        manager.palette.length < 1 || manager.palette.length > 64 ||
-	        manager.timers.length > 12) {
-	      console.error('Invalid timer and palette settings');
-	      return;
-	    }
-	
-	    var colors = [];
-	    var order = [];
-	    var usedIds = {};
-	    for (var i = 0; i < 64; i++) colors.push(0xc0);
-	    for (var j = 0; j < manager.palette.length; j++) {
-	      var entry = manager.palette[j];
-	      if (!entry || !isInteger(entry.id) || entry.id < 0 || entry.id >= 64 ||
-	          usedIds[entry.id]) {
-	        console.error('Invalid or duplicate palette color ID');
-	        return;
-	      }
-	      var packed = hexToPacked(entry.hex);
-	      if (packed < 0) {
-	        console.error('Invalid palette color: ' + entry.hex);
-	        return;
-	      }
-	      usedIds[entry.id] = true;
-	      colors[entry.id] = packed;
-	      order.push(entry.id);
-	    }
-	
-	    var presets = [manager.timers.length];
-	    for (var k = 0; k < manager.timers.length; k++) {
-	      var timer = manager.timers[k];
-	      if (!timer || !isInteger(timer.seconds) || timer.seconds <= 0 ||
-	          timer.seconds > 4294967295 || !usedIds[timer.color]) {
-	        console.error('Invalid saved timer preset');
-	        return;
-	      }
-	      presets.push((timer.seconds >>> 24) & 255);
-	      presets.push((timer.seconds >>> 16) & 255);
-	      presets.push((timer.seconds >>> 8) & 255);
-	      presets.push(timer.seconds & 255);
-	      presets.push(timer.color);
-	    }
-	
-	    dict.KEY_PALETTE_COLORS = colors;
-	    dict.KEY_PALETTE_ORDER = order;
-	    dict.KEY_PALETTE_COUNT = order.length;
-	    dict.KEY_PRESET_DATA = presets;
+	    managerDict = buildManagerMessage(settings);
 	  } else {
 	    console.error('Timer and palette changes were not saved because watch data could not be synced');
 	  }
 	
 	  Pebble.sendAppMessage(dict, function() {
-	    console.log('Saved timer and palette settings');
+	    console.log('Saved app settings');
+	    if (!managerDict) return;
+	    Pebble.sendAppMessage(managerDict, function() {
+	      console.log('Saved timer and palette settings');
+	    }, function(error) {
+	      console.error('Failed to send timer and palette settings: ' + JSON.stringify(error));
+	    });
 	  }, function(error) {
-	    console.error('Failed to send settings to the watch: ' + JSON.stringify(error));
+	    console.error('Failed to send app settings to the watch: ' + JSON.stringify(error));
 	  });
 	});
 	
@@ -474,7 +501,7 @@
 /* 5 */
 /***/ (function(module, exports) {
 
-	module.exports = {"KEY_ALARM_VIBRATION":213,"KEY_CLOCK_FORMAT":211,"KEY_CLOCK_POS":103,"KEY_FONT_STYLE":100,"KEY_MANAGER_DATA":209,"KEY_PALETTE_COLORS":206,"KEY_PALETTE_COUNT":207,"KEY_PALETTE_ORDER":105,"KEY_PIN_ACTION":200,"KEY_PIN_ID":201,"KEY_PIN_THRESHOLD":104,"KEY_PIN_TIMESTAMP":202,"KEY_PIN_TITLE":203,"KEY_PRESET_DATA":208,"KEY_REQUEST_MANAGER":210,"KEY_RING_BORDER_WIDTH":217,"KEY_RING_DIR":102,"KEY_RING_DITHER":215,"KEY_RING_DITHER_PERCENT":216,"KEY_RING_ORDER":212,"KEY_RING_START":101,"KEY_SNOOZE_MINUTES":214}
+	module.exports = {"KEY_ALARM_FLASH":218,"KEY_ALARM_VIBRATION":213,"KEY_CLOCK_ALIGN":220,"KEY_CLOCK_FORMAT":211,"KEY_CLOCK_POS":103,"KEY_CLOCK_SIZE":219,"KEY_FONT_STYLE":100,"KEY_LCD_REAL_LIGHT":222,"KEY_MANAGER_DATA":209,"KEY_PALETTE_COLORS":206,"KEY_PALETTE_COUNT":207,"KEY_PALETTE_ORDER":105,"KEY_PIN_ACTION":200,"KEY_PIN_ID":201,"KEY_PIN_THRESHOLD":104,"KEY_PIN_TIMESTAMP":202,"KEY_PIN_TITLE":203,"KEY_PRESET_DATA":208,"KEY_PRIMARY_TINT":223,"KEY_REQUEST_MANAGER":210,"KEY_RING_BORDER_WIDTH":217,"KEY_RING_DIR":102,"KEY_RING_DITHER":215,"KEY_RING_DITHER_PERCENT":216,"KEY_RING_ORDER":212,"KEY_RING_SORT_METRIC":221,"KEY_RING_START":101,"KEY_SNOOZE_MINUTES":214}
 
 /***/ }),
 /* 6 */
@@ -503,6 +530,27 @@
 	        ]
 	      },
 	      {
+	        "type": "toggle",
+	        "messageKey": "KEY_LCD_REAL_LIGHT",
+	        "label": "Real Light LCD",
+	        "description": "Give lit segments and dots a bright surface with a pure-white core.",
+	        "defaultValue": false
+	      },
+	      {
+	        "type": "select",
+	        "messageKey": "KEY_PRIMARY_TINT",
+	        "label": "Primary Timer Tint",
+	        "description": "Tint the featured timer; secondary timers keep their configured palette colors.",
+	        "defaultValue": "0",
+	        "options": [
+	          { "label": "White", "value": "0" },
+	          { "label": "Red", "value": "1" },
+	          { "label": "Amber", "value": "2" },
+	          { "label": "Green", "value": "3" },
+	          { "label": "Cyan", "value": "4" }
+	        ]
+	      },
+	      {
 	        "type": "select",
 	        "messageKey": "KEY_CLOCK_POS",
 	        "label": "Edge Clock Position",
@@ -523,6 +571,27 @@
 	          { "label": "12-hour (h:mm)", "value": "1" },
 	          { "label": "24-hour (hh:mm)", "value": "2" }
 	        ]
+	      },
+	      {
+	        "type": "slider",
+	        "messageKey": "KEY_CLOCK_SIZE",
+	        "label": "Edge Clock Size (%)",
+	        "description": "100% fills the ring band with a small margin based on the configured ring border width.",
+	        "defaultValue": 100,
+	        "min": 50,
+	        "max": 100,
+	        "step": 5
+	      },
+	      {
+	        "type": "select",
+	        "messageKey": "KEY_CLOCK_ALIGN",
+	        "label": "Edge Clock Alignment",
+	        "defaultValue": "1",
+	        "options": [
+	          { "label": "Inner edge", "value": "0" },
+	          { "label": "Center", "value": "1" },
+	          { "label": "Outer edge", "value": "2" }
+	        ]
 	      }
 	    ]
 	  },
@@ -535,12 +604,24 @@
 	      },
 	      {
 	        "type": "select",
+	        "messageKey": "KEY_RING_SORT_METRIC",
+	        "label": "Ring Sort Metric",
+	        "defaultValue": "0",
+	        "options": [
+	          { "label": "Percent Complete", "value": "0" },
+	          { "label": "Time Left", "value": "1" },
+	          { "label": "Full Length", "value": "2" }
+	        ]
+	      },
+	      {
+	        "type": "select",
 	        "messageKey": "KEY_RING_ORDER",
-	        "label": "Timer Ring Order",
+	        "label": "Ring Order Direction",
+	        "description": "Sort the rings in ascending or descending order by the selected metric.",
 	        "defaultValue": "1",
 	        "options": [
-	          { "label": "Ascending (lowest remaining on edge)", "value": "0" },
-	          { "label": "Descending (highest remaining on edge)", "value": "1" }
+	          { "label": "Ascending", "value": "0" },
+	          { "label": "Descending", "value": "1" }
 	        ]
 	      },
 	      {
@@ -615,6 +696,13 @@
 	          { "label": "Long Pulse", "value": "1" },
 	          { "label": "Double Pulse", "value": "2" }
 	        ]
+	      },
+	      {
+	        "type": "toggle",
+	        "messageKey": "KEY_ALARM_FLASH",
+	        "label": "Flash Timer Ring",
+	        "description": "Flash the expired timer's ring white with each alarm vibration.",
+	        "defaultValue": true
 	      },
 	      {
 	        "type": "slider",

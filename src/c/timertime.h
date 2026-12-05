@@ -22,10 +22,20 @@
 #define PERSIST_KEY_RING_DITHER 8
 #define PERSIST_KEY_RING_DITHER_PERCENT 9
 #define PERSIST_KEY_RING_BORDER_WIDTH 10
+#define PERSIST_KEY_ACTIVE_VERSION 11
+#define PERSIST_KEY_ALARM_FLASH 12
+#define PERSIST_KEY_CLOCK_SIZE 13
+#define PERSIST_KEY_CLOCK_ALIGN 14
+#define PERSIST_KEY_RING_SORT_METRIC 15
+#define PERSIST_KEY_LCD_REAL_LIGHT 16
+#define PERSIST_KEY_PRIMARY_TINT 17
 
 #define RING_BORDER_WIDTH_MIN 1
 #define RING_BORDER_WIDTH_MAX 5
 #define RING_BORDER_WIDTH_DEFAULT 3
+#define CLOCK_SIZE_MIN 50
+#define CLOCK_SIZE_MAX 100
+#define CLOCK_SIZE_DEFAULT 100
 
 #define ALARM_RESPONSE_TIMEOUT_SECONDS 15
 
@@ -47,6 +57,14 @@ typedef enum {
 } DigitFontStyle;
 
 typedef enum {
+  PRIMARY_TINT_WHITE = 0,
+  PRIMARY_TINT_RED,
+  PRIMARY_TINT_AMBER,
+  PRIMARY_TINT_GREEN,
+  PRIMARY_TINT_CYAN
+} PrimaryTint;
+
+typedef enum {
   RING_START_TOP = 0,
   RING_START_RIGHT = 1,
   RING_START_BOTTOM = 2,
@@ -62,6 +80,12 @@ typedef enum {
   RING_ORDER_ASCENDING = 0,
   RING_ORDER_DESCENDING = 1
 } RingOrder;
+
+typedef enum {
+  RING_SORT_PERCENT_COMPLETE = 0,
+  RING_SORT_TIME_LEFT,
+  RING_SORT_FULL_LENGTH
+} RingSortMetric;
 
 typedef enum {
   ALARM_VIBE_SHORT = 0,
@@ -86,6 +110,12 @@ typedef enum {
   CLOCK_FORMAT_24H
 } ClockFormat;
 
+typedef enum {
+  CLOCK_ALIGN_INNER = 0,
+  CLOCK_ALIGN_CENTER,
+  CLOCK_ALIGN_OUTER
+} ClockAlign;
+
 typedef struct {
   uint32_t duration_sec;
   uint8_t color_idx;
@@ -94,6 +124,7 @@ typedef struct {
 typedef struct {
   uint32_t id;
   uint32_t total_sec;
+  uint32_t preset_duration_sec;
   time_t target_ts;
   uint32_t paused_rem_sec;
   bool is_paused;
@@ -143,12 +174,13 @@ void storage_schedule_next_wakeup(const ActiveTimer *active, int active_count);
 void timeline_send_pin_action(uint8_t action, uint32_t timer_id, time_t target_ts, uint32_t total_sec);
 
 // Digit & Icon Rendering
-void render_time_digits(GContext *ctx, uint32_t seconds, GRect box, DigitFontStyle style, GColor color);
+GSize render_time_digits_size(uint32_t seconds, GSize max_size);
+void render_time_digits(GContext *ctx, uint32_t seconds, GRect box, DigitFontStyle style, GColor color, bool real_light);
 void render_edit_pencil_icon(GContext *ctx, GPoint center, GColor color);
-void render_edge_clock(GContext *ctx, GRect bounds, EdgeClockPos pos, ClockFormat format, DigitFontStyle style, const RingMaskState *ring_mask);
+void render_edge_clock(GContext *ctx, GRect bounds, EdgeClockPos pos, ClockFormat format, DigitFontStyle style, uint8_t size_percent, uint8_t border_width, ClockAlign alignment, const RingMaskState *ring_mask, bool real_light);
 
 // Ring & Screen Rendering
-void render_active_rings(GContext *ctx, GRect bounds, const ActiveTimer *active, int active_count, const AppSettings *settings, RingOrder order, RingDitherStyle dither_style, uint8_t dither_percent, uint8_t border_width, time_t now, uint32_t preview_sec, uint8_t preview_color_idx, bool has_preview);
-void render_rings_prepare_mask(GRect bounds, const ActiveTimer *active, int active_count, const AppSettings *settings, RingOrder order, RingDitherStyle dither_style, uint8_t dither_percent, uint8_t border_width, time_t now, uint32_t preview_sec, uint8_t preview_color_idx, bool has_preview, RingMaskState *mask);
+void render_active_rings(GContext *ctx, GRect bounds, const ActiveTimer *active, int active_count, const AppSettings *settings, RingOrder order, RingSortMetric metric, RingDitherStyle dither_style, uint8_t dither_percent, uint8_t border_width, time_t now, uint32_t preview_sec, uint8_t preview_color_idx, bool has_preview);
+void render_rings_prepare_mask(GRect bounds, const ActiveTimer *active, int active_count, const AppSettings *settings, RingOrder order, RingSortMetric metric, RingDitherStyle dither_style, uint8_t dither_percent, uint8_t border_width, time_t now, uint32_t preview_sec, uint8_t preview_color_idx, bool has_preview, RingMaskState *mask);
 GColor render_rings_color_at_point(const RingMaskState *mask, GPoint point);
 GRect render_rings_get_inner_bounds(GRect bounds, int active_count, bool has_preview);

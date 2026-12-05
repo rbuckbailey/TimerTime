@@ -35,7 +35,13 @@
         "KEY_SNOOZE_MINUTES": 214,
         "KEY_RING_DITHER": 215,
         "KEY_RING_DITHER_PERCENT": 216,
-        "KEY_RING_BORDER_WIDTH": 217
+        "KEY_RING_BORDER_WIDTH": 217,
+        "KEY_ALARM_FLASH": 218,
+        "KEY_CLOCK_SIZE": 219,
+        "KEY_CLOCK_ALIGN": 220,
+        "KEY_RING_SORT_METRIC": 221,
+        "KEY_LCD_REAL_LIGHT": 222,
+        "KEY_PRIMARY_TINT": 223
     },
     "resources": {
         "media": []
@@ -68,6 +74,12 @@
         "KEY_SNOOZE_MINUTES": 214,
         "KEY_RING_DITHER": 215,
         "KEY_RING_DITHER_PERCENT": 216,
-        "KEY_RING_BORDER_WIDTH": 217
+        "KEY_RING_BORDER_WIDTH": 217,
+        "KEY_ALARM_FLASH": 218,
+        "KEY_CLOCK_SIZE": 219,
+        "KEY_CLOCK_ALIGN": 220,
+        "KEY_RING_SORT_METRIC": 221,
+        "KEY_LCD_REAL_LIGHT": 222,
+        "KEY_PRIMARY_TINT": 223
     }
 }

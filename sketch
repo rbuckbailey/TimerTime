@@ -1,0 +1,55 @@
+
+
+X 
+
+In the count-down, do not render unnecessary digits in the leading time unit. In other words use format "h:mm:ss" then "m:ss" then "s" as needed. Configureably, permit 12-hour ("h:mm") and 24-hour ("hh:mm") time in the Clock.
+
+
+The clock should not block timer ribbons, so change it so that the clock is black and appears "cut out" from the colors it is in front of, and mask-invert to white when it is displayed over black. Make the timer rings continuous through the clock display.
+
+Render the clock in the user's selected font, scaled appropriately to fit the time-band.
+
+Fix: the Seconds-only countdown alters the digits' width to fit, without altering height, which should never be. Preserve the aspect ratio of the fonts when scaling.
+
+Configureably, the ring order for timers may be "ascending" (with the lowest count on the edge, highest center) or "descending" (highest on the edge, lowest center). Default to Descending. 
+
+Timers should be ordered by time remaining, rather than their full timer values.
+
+The "time's up" action must vibrate persistently by default. Allow the user in config to select from system vibration patterns. The time's up display should respond to different keys: up, repeat timer; down, "snooze" for 1 minute; center or back, dismiss. If no key is pressed, default to "snooze" for 1 minute total, deducting the response time-out time as already-spent from that minute. Allow the user to configure the 1-minute "snooze" time in the configuration menu.
+
+Can the un-filled border be dithered with black or white to "grey out" without leaving solid black?
+
+
+Ensure dot-matrix dots are uniform within a string when scaling. Sometimes the dots appear to vary within a character and it does not look good.
+
+
+Ensure that the "add/select" screen fits inside any running timers' borders. Put the current selection on top, and rotate smoothly with momentum, on up/down. Select starts the selected option; hold select opens a pop up in the center circle with "edit" (up) and "delete" (down). Back cancels.
+
+Ensure the multiple running timers display fits inside the ring also. Instead of circling them, which doesn't work well for fully fleshed-out h:mm:ss times, list them in a rotating horizontal "barrel" with the currently-selected timer on top, defaulting to the lowest timer, additional timers in ascending order below it.
+
+Ensure that center space is dynamically filled with the timers available; make the primary/selected timer's font bigger, if needed. 
+
+Remove the "pencil" over the timer on the countdown display. 
+
+
+"Border" size is for full-size rings: scale it as the rings get smaller, minimum 1 px.
+
+Improve "pause" behavior: use a darker greyed-out color, and resume on select. 
+
+Whether paused or running, bring up the menu "cancel/delete timer menu" on hold-select. Cancel on up (removes from "running" without deleting), delete on down (delete if saved, remove from "running"), edit on "select" and dismiss the menu on back. Editing an in-progress timer changes the current timer NOT the saved timer.
+
+When a timer is up, leave its ring in place while the "timer is up" center pop-up is in place. As a configurable option, on by default, flash the between white and its usual color in time with the vibration, as a visual cue.
+
+Save/once only popup should be round on the round
+
+"Save and run" should be up or select?
+
+The clock can be hard to read. Make its size configurable, and make the default "100%" fill the ring space with just a small margin, using the same "border width" setting as the dither border. Give an option to vertical-align the clock with the inner, center, or outer edges of the border. Default to center.
+
+
+Add a configurable option to order the ring array by Complete (%), Time Left, or Full Length, ascending or descending per settings. Default to Percent Complete.
+
+
+
+
+This code works well. Review the code with an eye for optimization. Consider memory use, processor use, and menu organization.
