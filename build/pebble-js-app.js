@@ -102,11 +102,13 @@
 	var TIMELINE_API_URL = 'https://timeline-api.rebble.io/v1/user/pins/';
 	var openingConfiguration = false;
 	var managerSnapshotReady = false;
+	var watchCustomFontHash = null;
 	var configurationFallback;
 	
 	Pebble.addEventListener('showConfiguration', function() {
 	  openingConfiguration = true;
 	  managerSnapshotReady = false;
+	  watchCustomFontHash = null;
 	  configurationFallback = setTimeout(function() {
 	    markManagerDataUnavailable();
 	    openConfiguration();
@@ -155,26 +157,33 @@
 	
 	function buildCustomFontChunks(settings) {
 	  var encoded = getSettingValue(settings, 'KEY_CUSTOM_FONT_DATA', '');
-	  if (!encoded) return [];
+	  if (!encoded) return { chunks: [], hash: 0 };
 	
 	  var fontData;
 	  try {
 	    fontData = JSON.parse(encoded);
 	  } catch (error) {
 	    console.error('Invalid imported font data: ' + error);
-	    return [];
+	    return { chunks: [], hash: null };
 	  }
 	  if (!fontData || fontData.version !== 1 || fontData.width !== 32 ||
 	      fontData.height !== 48 || typeof fontData.data !== 'string') {
 	    console.error('Unsupported imported font data');
-	    return [];
+	    return { chunks: [], hash: null };
 	  }
 	
 	  var bytes = decodeBase64(fontData.data);
 	  if (!bytes || bytes.length !== 2112) {
 	    console.error('Imported font has an invalid bitmap size');
-	    return [];
+	    return { chunks: [], hash: null };
 	  }
+	
+	  var hash = 2166136261;
+	  for (var byteIndex = 0; byteIndex < bytes.length; byteIndex++) {
+	    hash = Math.imul(hash ^ bytes[byteIndex], 16777619);
+	  }
+	  hash = hash >>> 0;
+	  if (hash === 0) hash = 1;
 	
 	  var chunkSize = 220;
 	  var chunkCount = Math.ceil(bytes.length / chunkSize);
@@ -187,7 +196,7 @@
 	    }
 	    chunks.push(chunk);
 	  }
-	  return chunks;
+	  return { chunks: chunks, hash: hash };
 	}
 	
 	function decodeBase64(encoded) {
@@ -288,7 +297,12 @@
 	Pebble.addEventListener('webviewclosed', function(e) {
 	  if (!e || !e.response) return;
 	  var settings = clay.getSettings(e.response, false);
-	  var customFontChunks = buildCustomFontChunks(settings);
+	  var customFont = buildCustomFontChunks(settings);
+	  var customFontChunks = customFont.chunks;
+	  if (customFont.hash !== null && watchCustomFontHash !== null &&
+	      customFont.hash === watchCustomFontHash) {
+	    customFontChunks = [];
+	  }
 	  var dict = {
 	    KEY_FONT_STYLE: getIntegerSetting(settings, 'KEY_FONT_STYLE', 0),
 	    KEY_RING_ORDER: getIntegerSetting(settings, 'KEY_RING_ORDER', 1),
@@ -340,6 +354,9 @@
 	      payload.KEY_PRESET_DATA) {
 	    if (syncManagerData(payload) && openingConfiguration) {
 	      managerSnapshotReady = true;
+	      watchCustomFontHash = typeof payload.KEY_CUSTOM_FONT_HASH === 'number'
+	        ? payload.KEY_CUSTOM_FONT_HASH >>> 0
+	        : null;
 	      openConfiguration();
 	    }
 	  }
@@ -576,7 +593,7 @@
 /* 5 */
 /***/ (function(module, exports) {
 
-	module.exports = {"KEY_ALARM_FLASH":218,"KEY_ALARM_VIBRATION":213,"KEY_CLOCK_ALIGN":220,"KEY_CLOCK_FORMAT":211,"KEY_CLOCK_POS":103,"KEY_CLOCK_SIZE":219,"KEY_CUSTOM_FONT_CHUNK":225,"KEY_CUSTOM_FONT_DATA":224,"KEY_FONT_STYLE":100,"KEY_LCD_REAL_LIGHT":222,"KEY_MANAGER_DATA":209,"KEY_PALETTE_COLORS":206,"KEY_PALETTE_COUNT":207,"KEY_PALETTE_ORDER":105,"KEY_PIN_ACTION":200,"KEY_PIN_ID":201,"KEY_PIN_THRESHOLD":104,"KEY_PIN_TIMESTAMP":202,"KEY_PIN_TITLE":203,"KEY_PRESET_DATA":208,"KEY_PRIMARY_TINT":223,"KEY_REQUEST_MANAGER":210,"KEY_RING_BORDER_WIDTH":217,"KEY_RING_DIR":102,"KEY_RING_DITHER":215,"KEY_RING_DITHER_PERCENT":216,"KEY_RING_ORDER":212,"KEY_RING_SORT_METRIC":221,"KEY_RING_START":101,"KEY_SNOOZE_MINUTES":214}
+	module.exports = {"KEY_ALARM_FLASH":218,"KEY_ALARM_VIBRATION":213,"KEY_CLOCK_ALIGN":220,"KEY_CLOCK_FORMAT":211,"KEY_CLOCK_POS":103,"KEY_CLOCK_SIZE":219,"KEY_CUSTOM_FONT_CHUNK":225,"KEY_CUSTOM_FONT_DATA":224,"KEY_CUSTOM_FONT_HASH":226,"KEY_FONT_STYLE":100,"KEY_LCD_REAL_LIGHT":222,"KEY_MANAGER_DATA":209,"KEY_PALETTE_COLORS":206,"KEY_PALETTE_COUNT":207,"KEY_PALETTE_ORDER":105,"KEY_PIN_ACTION":200,"KEY_PIN_ID":201,"KEY_PIN_THRESHOLD":104,"KEY_PIN_TIMESTAMP":202,"KEY_PIN_TITLE":203,"KEY_PRESET_DATA":208,"KEY_PRIMARY_TINT":223,"KEY_REQUEST_MANAGER":210,"KEY_RING_BORDER_WIDTH":217,"KEY_RING_DIR":102,"KEY_RING_DITHER":215,"KEY_RING_DITHER_PERCENT":216,"KEY_RING_ORDER":212,"KEY_RING_SORT_METRIC":221,"KEY_RING_START":101,"KEY_SNOOZE_MINUTES":214}
 
 /***/ }),
 /* 6 */
@@ -759,7 +776,7 @@
 	    "items": [
 	      {
 	        "type": "heading",
-	        "defaultValue": "Timer Alerts"
+	        "defaultValue": "Alerts & Timeline"
 	      },
 	      {
 	        "type": "select",
@@ -789,12 +806,7 @@
 	        "min": 1,
 	        "max": 15,
 	        "step": 1
-	      }
-	    ]
-	  },
-	  {
-	    "type": "section",
-	    "items": [
+	      },
 	      {
 	        "type": "slider",
 	        "messageKey": "KEY_PIN_THRESHOLD",
@@ -1322,11 +1334,35 @@
 	      warning.textContent = 'Connect the watch and reopen Settings to manage timers and colors.';
 	      manager.appendChild(warning);
 	    }
+	
+	    function findExactTextElement(root, text) {
+	      var elements = root.querySelectorAll('*');
+	      for (var i = 0; i < elements.length; i++) {
+	        if (elements[i].textContent.trim() === text) return elements[i];
+	      }
+	      return null;
+	    }
+	
+	    function placeFontSectionWithTypography() {
+	      var heading = findExactTextElement(form, 'Display & Typography');
+	      var fontLabel = findExactTextElement(form, 'Countdown Numeral Style');
+	      if (!heading || !fontLabel) return false;
+	      var ancestor = heading.parentElement;
+	      while (ancestor && ancestor !== form) {
+	        if (ancestor.contains(fontLabel)) {
+	          ancestor.appendChild(fontSection);
+	          return true;
+	        }
+	        ancestor = ancestor.parentElement;
+	      }
+	      return false;
+	    }
+	
 	    if (submit) {
-	      form.insertBefore(fontSection, submit);
+	      if (!placeFontSectionWithTypography()) form.insertBefore(fontSection, submit);
 	      form.insertBefore(manager, submit);
 	    } else {
-	      form.appendChild(fontSection);
+	      if (!placeFontSectionWithTypography()) form.appendChild(fontSection);
 	      form.appendChild(manager);
 	    }
 	

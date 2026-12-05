@@ -43,7 +43,8 @@
         "KEY_LCD_REAL_LIGHT": 222,
         "KEY_PRIMARY_TINT": 223,
         "KEY_CUSTOM_FONT_DATA": 224,
-        "KEY_CUSTOM_FONT_CHUNK": 225
+        "KEY_CUSTOM_FONT_CHUNK": 225,
+        "KEY_CUSTOM_FONT_HASH": 226
     },
     "resources": {
         "media": []
@@ -84,6 +85,7 @@
         "KEY_LCD_REAL_LIGHT": 222,
         "KEY_PRIMARY_TINT": 223,
         "KEY_CUSTOM_FONT_DATA": 224,
-        "KEY_CUSTOM_FONT_CHUNK": 225
+        "KEY_CUSTOM_FONT_CHUNK": 225,
+        "KEY_CUSTOM_FONT_HASH": 226
     }
 }

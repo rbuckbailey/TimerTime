@@ -178,6 +178,8 @@ uint8_t palette_cycle_next(const AppSettings *settings, uint8_t palette_idx);
 
 // Storage & Wakeups & Timeline Pins
 void storage_init(AppSettings *settings, SavedTimer *saved, int *saved_count, ActiveTimer *active, int *active_count);
+void storage_save_settings(const AppSettings *settings);
+void storage_save_timers(const SavedTimer *saved, int saved_count, const ActiveTimer *active, int active_count);
 void storage_save_all(const AppSettings *settings, const SavedTimer *saved, int saved_count, const ActiveTimer *active, int active_count);
 void storage_schedule_next_wakeup(const ActiveTimer *active, int active_count);
 void timeline_send_pin_action(uint8_t action, uint32_t timer_id, time_t target_ts, uint32_t total_sec);
@@ -187,6 +189,8 @@ GSize render_time_digits_size(uint32_t seconds, GSize max_size);
 void render_time_digits(GContext *ctx, uint32_t seconds, GRect box, DigitFontStyle style, GColor color, bool real_light);
 void render_digits_set_custom_font(const uint8_t *glyph_data, size_t length);
 bool render_digits_has_custom_font(void);
+bool render_digits_custom_font_matches(const uint8_t *glyph_data, size_t length);
+uint32_t render_digits_custom_font_hash(void);
 void render_edit_pencil_icon(GContext *ctx, GPoint center, GColor color);
 void render_edge_clock(GContext *ctx, GRect bounds, EdgeClockPos pos, ClockFormat format, DigitFontStyle style, uint8_t size_percent, uint8_t border_width, ClockAlign alignment, const RingMaskState *ring_mask, bool real_light);
 

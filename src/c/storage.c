@@ -237,8 +237,12 @@ void storage_init(AppSettings *settings, SavedTimer *saved, int *saved_count, Ac
   }
 }
 
-void storage_save_all(const AppSettings *settings, const SavedTimer *saved, int saved_count, const ActiveTimer *active, int active_count) {
+void storage_save_settings(const AppSettings *settings) {
   persist_write_data(PERSIST_KEY_SETTINGS, settings, sizeof(AppSettings));
+}
+
+void storage_save_timers(const SavedTimer *saved, int saved_count,
+                         const ActiveTimer *active, int active_count) {
   if (saved_count > 0) {
     persist_write_data(PERSIST_KEY_SAVED, saved, sizeof(SavedTimer) * saved_count);
   } else {
@@ -250,6 +254,12 @@ void storage_save_all(const AppSettings *settings, const SavedTimer *saved, int 
     persist_delete(PERSIST_KEY_ACTIVE);
   }
   persist_write_int(PERSIST_KEY_ACTIVE_VERSION, 1);
+}
+
+void storage_save_all(const AppSettings *settings, const SavedTimer *saved, int saved_count,
+                      const ActiveTimer *active, int active_count) {
+  storage_save_settings(settings);
+  storage_save_timers(saved, saved_count, active, active_count);
 }
 
 void storage_schedule_next_wakeup(const ActiveTimer *active, int active_count) {

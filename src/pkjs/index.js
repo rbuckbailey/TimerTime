@@ -6,11 +6,13 @@ var clay = new Clay(clayConfig, configurePage, { autoHandleEvents: false });
 var TIMELINE_API_URL = 'https://timeline-api.rebble.io/v1/user/pins/';
 var openingConfiguration = false;
 var managerSnapshotReady = false;
+var watchCustomFontHash = null;
 var configurationFallback;
 
 Pebble.addEventListener('showConfiguration', function() {
   openingConfiguration = true;
   managerSnapshotReady = false;
+  watchCustomFontHash = null;
   configurationFallback = setTimeout(function() {
     markManagerDataUnavailable();
     openConfiguration();
@@ -59,26 +61,33 @@ function getBooleanSetting(settings, key, defaultValue) {
 
 function buildCustomFontChunks(settings) {
   var encoded = getSettingValue(settings, 'KEY_CUSTOM_FONT_DATA', '');
-  if (!encoded) return [];
+  if (!encoded) return { chunks: [], hash: 0 };
 
   var fontData;
   try {
     fontData = JSON.parse(encoded);
   } catch (error) {
     console.error('Invalid imported font data: ' + error);
-    return [];
+    return { chunks: [], hash: null };
   }
   if (!fontData || fontData.version !== 1 || fontData.width !== 32 ||
       fontData.height !== 48 || typeof fontData.data !== 'string') {
     console.error('Unsupported imported font data');
-    return [];
+    return { chunks: [], hash: null };
   }
 
   var bytes = decodeBase64(fontData.data);
   if (!bytes || bytes.length !== 2112) {
     console.error('Imported font has an invalid bitmap size');
-    return [];
+    return { chunks: [], hash: null };
   }
+
+  var hash = 2166136261;
+  for (var byteIndex = 0; byteIndex < bytes.length; byteIndex++) {
+    hash = Math.imul(hash ^ bytes[byteIndex], 16777619);
+  }
+  hash = hash >>> 0;
+  if (hash === 0) hash = 1;
 
   var chunkSize = 220;
   var chunkCount = Math.ceil(bytes.length / chunkSize);
@@ -91,7 +100,7 @@ function buildCustomFontChunks(settings) {
     }
     chunks.push(chunk);
   }
-  return chunks;
+  return { chunks: chunks, hash: hash };
 }
 
 function decodeBase64(encoded) {
@@ -192,7 +201,12 @@ function buildManagerMessage(settings) {
 Pebble.addEventListener('webviewclosed', function(e) {
   if (!e || !e.response) return;
   var settings = clay.getSettings(e.response, false);
-  var customFontChunks = buildCustomFontChunks(settings);
+  var customFont = buildCustomFontChunks(settings);
+  var customFontChunks = customFont.chunks;
+  if (customFont.hash !== null && watchCustomFontHash !== null &&
+      customFont.hash === watchCustomFontHash) {
+    customFontChunks = [];
+  }
   var dict = {
     KEY_FONT_STYLE: getIntegerSetting(settings, 'KEY_FONT_STYLE', 0),
     KEY_RING_ORDER: getIntegerSetting(settings, 'KEY_RING_ORDER', 1),
@@ -244,6 +258,9 @@ Pebble.addEventListener('appmessage', function(e) {
       payload.KEY_PRESET_DATA) {
     if (syncManagerData(payload) && openingConfiguration) {
       managerSnapshotReady = true;
+      watchCustomFontHash = typeof payload.KEY_CUSTOM_FONT_HASH === 'number'
+        ? payload.KEY_CUSTOM_FONT_HASH >>> 0
+        : null;
       openConfiguration();
     }
   }

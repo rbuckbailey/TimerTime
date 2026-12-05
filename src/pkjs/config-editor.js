@@ -484,11 +484,35 @@ module.exports = function configurePage() {
       warning.textContent = 'Connect the watch and reopen Settings to manage timers and colors.';
       manager.appendChild(warning);
     }
+
+    function findExactTextElement(root, text) {
+      var elements = root.querySelectorAll('*');
+      for (var i = 0; i < elements.length; i++) {
+        if (elements[i].textContent.trim() === text) return elements[i];
+      }
+      return null;
+    }
+
+    function placeFontSectionWithTypography() {
+      var heading = findExactTextElement(form, 'Display & Typography');
+      var fontLabel = findExactTextElement(form, 'Countdown Numeral Style');
+      if (!heading || !fontLabel) return false;
+      var ancestor = heading.parentElement;
+      while (ancestor && ancestor !== form) {
+        if (ancestor.contains(fontLabel)) {
+          ancestor.appendChild(fontSection);
+          return true;
+        }
+        ancestor = ancestor.parentElement;
+      }
+      return false;
+    }
+
     if (submit) {
-      form.insertBefore(fontSection, submit);
+      if (!placeFontSectionWithTypography()) form.insertBefore(fontSection, submit);
       form.insertBefore(manager, submit);
     } else {
-      form.appendChild(fontSection);
+      if (!placeFontSectionWithTypography()) form.appendChild(fontSection);
       form.appendChild(manager);
     }
 

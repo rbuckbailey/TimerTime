@@ -541,6 +541,20 @@ typedef struct {
   int half_diagonal;
 } SelectLabel;
 
+typedef struct {
+  bool valid;
+  int safe_radius;
+  int total_items;
+  int selected;
+  uint32_t durations[MAX_SAVED_TIMERS];
+  SelectLabel labels[SELECT_LABEL_MAX];
+  bool visible[SELECT_LABEL_MAX];
+  GFont font;
+  int ring_radius;
+} SelectLayoutCache;
+
+static SelectLayoutCache s_select_layout;
+
 static int select_label_half_diagonal(GSize size) {
   float half_w = size.w / 2.0f;
   float half_h = size.h / 2.0f;
@@ -641,24 +655,53 @@ static void draw_select_screen(GContext *ctx, GRect bounds) {
     ? inner_bounds.size.w : inner_bounds.size.h;
   int safe_radius = min_dimension / 2;
   int total_items = s_saved_count + 1;
-  SelectLabel labels[SELECT_LABEL_MAX];
-  bool visible[SELECT_LABEL_MAX];
-
-  for (int i = 0; i < total_items; i++) {
-    if (i == 0) {
-      snprintf(labels[i].text, sizeof(labels[i].text), "+");
-      labels[i].color = GColorWhite;
-    } else {
-      SavedTimer *timer = &s_saved[i - 1];
-      format_short_label(timer->duration_sec, labels[i].text, sizeof(labels[i].text));
-      labels[i].color = palette_get_color(&s_settings, timer->color_idx);
-      if (labels[i].color.argb == GColorBlack.argb) labels[i].color = GColorLightGray;
+  SelectLayoutCache *layout = &s_select_layout;
+  bool layout_changed = !layout->valid || layout->safe_radius != safe_radius ||
+    layout->total_items != total_items || layout->selected != s_select_index;
+  if (!layout_changed) {
+    for (int i = 0; i < s_saved_count; i++) {
+      if (layout->durations[i] != s_saved[i].duration_sec) {
+        layout_changed = true;
+        break;
+      }
     }
   }
 
-  int ring_radius = 0;
-  GFont font_item = choose_select_label_font(labels, total_items, safe_radius,
-                                              s_select_index, &ring_radius, visible);
+  if (layout_changed) {
+    layout->safe_radius = safe_radius;
+    layout->total_items = total_items;
+    layout->selected = s_select_index;
+    for (int i = 0; i < total_items; i++) {
+      if (i == 0) {
+        snprintf(layout->labels[i].text, sizeof(layout->labels[i].text), "+");
+      } else {
+        SavedTimer *timer = &s_saved[i - 1];
+        format_short_label(timer->duration_sec, layout->labels[i].text,
+                           sizeof(layout->labels[i].text));
+        layout->durations[i - 1] = timer->duration_sec;
+      }
+    }
+    layout->font = choose_select_label_font(layout->labels, total_items, safe_radius,
+                                             s_select_index, &layout->ring_radius,
+                                             layout->visible);
+    layout->valid = true;
+  }
+
+  for (int i = 0; i < total_items; i++) {
+    if (i == 0) {
+      layout->labels[i].color = GColorWhite;
+    } else {
+      layout->labels[i].color = palette_get_color(&s_settings, s_saved[i - 1].color_idx);
+      if (layout->labels[i].color.argb == GColorBlack.argb) {
+        layout->labels[i].color = GColorLightGray;
+      }
+    }
+  }
+
+  SelectLabel *labels = layout->labels;
+  bool *visible = layout->visible;
+  int ring_radius = layout->ring_radius;
+  GFont font_item = layout->font;
   GFont font_popup = fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD);
   int max_label_half_diagonal = 0;
   for (int i = 0; i < total_items; i++) {
@@ -1368,18 +1411,20 @@ static void send_manager_snapshot(void) {
                   s_settings.palette_order, s_settings.palette_count);
   dict_write_uint8(iter, MESSAGE_KEY_KEY_PALETTE_COUNT, s_settings.palette_count);
   dict_write_data(iter, MESSAGE_KEY_KEY_PRESET_DATA, presets, 1 + s_saved_count * 5);
+  dict_write_uint32(iter, MESSAGE_KEY_KEY_CUSTOM_FONT_HASH,
+                    render_digits_custom_font_hash());
   result = app_message_outbox_send();
   if (result != APP_MSG_OK) {
     APP_LOG(APP_LOG_LEVEL_ERROR, "Could not send settings snapshot: %d", (int)result);
   }
 }
 
-static void apply_manager_settings(DictionaryIterator *iter) {
+static bool apply_manager_settings(DictionaryIterator *iter) {
   Tuple *t_colors = dict_find(iter, MESSAGE_KEY_KEY_PALETTE_COLORS);
   Tuple *t_order = dict_find(iter, MESSAGE_KEY_KEY_PALETTE_ORDER);
   Tuple *t_count = dict_find(iter, MESSAGE_KEY_KEY_PALETTE_COUNT);
   Tuple *t_presets = dict_find(iter, MESSAGE_KEY_KEY_PRESET_DATA);
-  if (!t_colors && !t_order && !t_count && !t_presets) return;
+  if (!t_colors && !t_order && !t_count && !t_presets) return false;
 
   if (!t_colors || t_colors->type != TUPLE_BYTE_ARRAY || t_colors->length != PALETTE_SIZE ||
       !t_order || t_order->type != TUPLE_BYTE_ARRAY ||
@@ -1387,7 +1432,7 @@ static void apply_manager_settings(DictionaryIterator *iter) {
       t_order->length != t_count->value->uint8 ||
       !t_presets || t_presets->type != TUPLE_BYTE_ARRAY || t_presets->length < 1) {
     APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected incomplete timer and palette settings");
-    return;
+    return false;
   }
 
   uint8_t count = t_count->value->uint8;
@@ -1395,7 +1440,7 @@ static void apply_manager_settings(DictionaryIterator *iter) {
   for (uint8_t i = 0; i < count; i++) {
     if (order[i] >= PALETTE_SIZE || palette_contains(order, i, order[i])) {
       APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid palette order");
-      return;
+      return false;
     }
   }
 
@@ -1403,7 +1448,7 @@ static void apply_manager_settings(DictionaryIterator *iter) {
   uint8_t preset_count = preset_data[0];
   if (preset_count > MAX_SAVED_TIMERS || t_presets->length != 1 + preset_count * 5) {
     APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid timer preset data");
-    return;
+    return false;
   }
 
   SavedTimer updated[MAX_SAVED_TIMERS] = {0};
@@ -1416,10 +1461,26 @@ static void apply_manager_settings(DictionaryIterator *iter) {
     uint8_t color_idx = preset_data[offset + 4];
     if (duration == 0 || !palette_contains(order, count, color_idx)) {
       APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid timer preset");
-      return;
+      return false;
     }
     updated[i].duration_sec = duration;
     updated[i].color_idx = color_idx;
+  }
+
+  uint8_t updated_order[PALETTE_SIZE] = {0};
+  memcpy(updated_order, order, count);
+  bool changed = s_settings.palette_count != count ||
+    memcmp(s_settings.palette_colors, t_colors->value->data, PALETTE_SIZE) != 0 ||
+    memcmp(s_settings.palette_order, updated_order, sizeof(updated_order)) != 0 ||
+    s_saved_count != preset_count;
+  if (!changed) {
+    for (uint8_t i = 0; i < preset_count; i++) {
+      if (s_saved[i].duration_sec != updated[i].duration_sec ||
+          s_saved[i].color_idx != updated[i].color_idx) {
+        changed = true;
+        break;
+      }
+    }
   }
 
   memcpy(s_settings.palette_colors, t_colors->value->data, PALETTE_SIZE);
@@ -1433,6 +1494,7 @@ static void apply_manager_settings(DictionaryIterator *iter) {
   for (int i = 0; i < s_active_count; i++) {
     if (!palette_contains(s_settings.palette_order, count, s_active[i].color_idx)) {
       s_active[i].color_idx = replacement;
+      changed = true;
     }
   }
   if (!palette_contains(s_settings.palette_order, count, s_alarm_color_idx)) {
@@ -1441,6 +1503,7 @@ static void apply_manager_settings(DictionaryIterator *iter) {
   if (s_select_index > s_saved_count) s_select_index = s_saved_count;
   s_select_action_menu_open = false;
   sync_select_rotation();
+  return changed;
 }
 
 static void reset_custom_font_transfer(void) {
@@ -1486,6 +1549,9 @@ static void receive_custom_font_chunk(Tuple *tuple) {
 
   if (s_custom_font_rx_next_chunk == CUSTOM_FONT_CHUNK_COUNT) {
     reset_custom_font_transfer();
+    if (render_digits_custom_font_matches(s_custom_font_rx, sizeof(s_custom_font_rx))) {
+      return;
+    }
     persist_delete(PERSIST_KEY_CUSTOM_FONT_VALID);
     for (uint8_t chunk_index = 0; chunk_index < CUSTOM_FONT_CHUNK_COUNT; chunk_index++) {
       size_t chunk_offset = (size_t)chunk_index * CUSTOM_FONT_CHUNK_DATA_BYTES;
@@ -1719,9 +1785,30 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
     }
   }
 
-  apply_manager_settings(iter);
-
-  storage_save_all(&s_settings, s_saved, s_saved_count, s_active, s_active_count);
+  bool settings_payload = dict_find(iter, MESSAGE_KEY_KEY_FONT_STYLE) ||
+    dict_find(iter, MESSAGE_KEY_KEY_RING_ORDER) ||
+    dict_find(iter, MESSAGE_KEY_KEY_RING_SORT_METRIC) ||
+    dict_find(iter, MESSAGE_KEY_KEY_RING_DITHER) ||
+    dict_find(iter, MESSAGE_KEY_KEY_RING_DITHER_PERCENT) ||
+    dict_find(iter, MESSAGE_KEY_KEY_RING_BORDER_WIDTH) ||
+    dict_find(iter, MESSAGE_KEY_KEY_RING_START) ||
+    dict_find(iter, MESSAGE_KEY_KEY_RING_DIR) ||
+    dict_find(iter, MESSAGE_KEY_KEY_CLOCK_POS) ||
+    dict_find(iter, MESSAGE_KEY_KEY_CLOCK_FORMAT) ||
+    dict_find(iter, MESSAGE_KEY_KEY_CLOCK_SIZE) ||
+    dict_find(iter, MESSAGE_KEY_KEY_CLOCK_ALIGN) ||
+    dict_find(iter, MESSAGE_KEY_KEY_PIN_THRESHOLD) ||
+    dict_find(iter, MESSAGE_KEY_KEY_ALARM_VIBRATION) ||
+    dict_find(iter, MESSAGE_KEY_KEY_SNOOZE_MINUTES) ||
+    dict_find(iter, MESSAGE_KEY_KEY_ALARM_FLASH) ||
+    dict_find(iter, MESSAGE_KEY_KEY_LCD_REAL_LIGHT) ||
+    dict_find(iter, MESSAGE_KEY_KEY_PRIMARY_TINT);
+  bool manager_applied = apply_manager_settings(iter);
+  if (manager_applied) {
+    storage_save_all(&s_settings, s_saved, s_saved_count, s_active, s_active_count);
+  } else if (settings_payload) {
+    storage_save_settings(&s_settings);
+  }
   layer_mark_dirty(s_canvas_layer);
 }
 

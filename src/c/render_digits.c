@@ -37,6 +37,22 @@ bool render_digits_has_custom_font(void) {
   return s_custom_font_loaded;
 }
 
+bool render_digits_custom_font_matches(const uint8_t *glyph_data, size_t length) {
+  return s_custom_font_loaded && glyph_data &&
+    length == sizeof(s_custom_font_data) &&
+    memcmp(s_custom_font_data, glyph_data, sizeof(s_custom_font_data)) == 0;
+}
+
+uint32_t render_digits_custom_font_hash(void) {
+  if (!s_custom_font_loaded) return 0;
+  uint32_t hash = 2166136261u;
+  for (size_t i = 0; i < sizeof(s_custom_font_data); i++) {
+    hash ^= s_custom_font_data[i];
+    hash *= 16777619u;
+  }
+  return hash == 0 ? 1 : hash;
+}
+
 static GColor get_clock_pixel_color(const RingMaskState *ring_mask, GPoint point, GColor fallback) {
   if (!ring_mask) return fallback;
   return render_rings_color_at_point(ring_mask, point).argb == GColorBlack.argb ?
@@ -367,6 +383,31 @@ static void draw_custom_glyph_layer(GContext *ctx, int glyph_idx, GRect cell,
   if (width < 1 || height < 1) return;
   int start_x = glyph_box.origin.x + (glyph_box.size.w - width) / 2;
   int start_y = glyph_box.origin.y + (glyph_box.size.h - height) / 2;
+
+  if (!ring_mask) {
+    graphics_context_set_fill_color(
+      ctx, get_lcd_pixel_color(NULL, GPoint(0, 0), color, false, real_light, core));
+    for (int y = 0; y < height; y++) {
+      int source_y = y * CUSTOM_FONT_GLYPH_HEIGHT / height;
+      int run_start = -1;
+      for (int x = 0; x <= width; x++) {
+        bool set = false;
+        if (x < width) {
+          int source_x = x * CUSTOM_FONT_GLYPH_WIDTH / width;
+          set = custom_glyph_pixel_is_set(glyph_idx, source_x, source_y);
+        }
+        if (set && run_start < 0) {
+          run_start = x;
+        } else if (!set && run_start >= 0) {
+          graphics_fill_rect(ctx,
+            GRect(start_x + run_start, start_y + y, x - run_start, 1),
+            0, GCornerNone);
+          run_start = -1;
+        }
+      }
+    }
+    return;
+  }
 
   for (int y = 0; y < height; y++) {
     int source_y = y * CUSTOM_FONT_GLYPH_HEIGHT / height;

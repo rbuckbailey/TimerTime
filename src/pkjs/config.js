@@ -175,7 +175,7 @@ module.exports = [
     "items": [
       {
         "type": "heading",
-        "defaultValue": "Timer Alerts"
+        "defaultValue": "Alerts & Timeline"
       },
       {
         "type": "select",
@@ -205,12 +205,7 @@ module.exports = [
         "min": 1,
         "max": 15,
         "step": 1
-      }
-    ]
-  },
-  {
-    "type": "section",
-    "items": [
+      },
       {
         "type": "slider",
         "messageKey": "KEY_PIN_THRESHOLD",
