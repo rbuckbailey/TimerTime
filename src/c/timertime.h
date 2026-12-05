@@ -151,3 +151,4 @@ void render_edge_clock(GContext *ctx, GRect bounds, EdgeClockPos pos, ClockForma
 void render_active_rings(GContext *ctx, GRect bounds, const ActiveTimer *active, int active_count, const AppSettings *settings, RingOrder order, RingDitherStyle dither_style, uint8_t dither_percent, uint8_t border_width, time_t now, uint32_t preview_sec, uint8_t preview_color_idx, bool has_preview);
 void render_rings_prepare_mask(GRect bounds, const ActiveTimer *active, int active_count, const AppSettings *settings, RingOrder order, RingDitherStyle dither_style, uint8_t dither_percent, uint8_t border_width, time_t now, uint32_t preview_sec, uint8_t preview_color_idx, bool has_preview, RingMaskState *mask);
 GColor render_rings_color_at_point(const RingMaskState *mask, GPoint point);
+GRect render_rings_get_inner_bounds(GRect bounds, int active_count, bool has_preview);

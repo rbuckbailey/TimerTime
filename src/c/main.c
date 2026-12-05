@@ -1,4 +1,5 @@
 #include "timertime.h"
+#include <math.h>
 
 static Window *s_main_window;
 static Layer *s_canvas_layer;
@@ -20,7 +21,12 @@ static AppScreenState s_screen = SCREEN_SELECT;
 
 // Timer Select state (0 = '+', 1..s_saved_count = saved presets)
 static int s_select_index = 0;
-static bool s_confirm_delete_preset = false;
+static float s_select_rotation = 0.0f;
+static float s_select_rotation_target = 0.0f;
+static float s_select_rotation_velocity = 0.0f;
+static AppTimer *s_select_animation_timer;
+static bool s_select_action_menu_open = false;
+static bool s_select_suppress_repeats = false;
 
 // Creator / Editor state
 static CreatorField s_creator_field = CREATOR_FIELD_MINUTES;
@@ -29,6 +35,7 @@ static int s_edit_minutes = 5;
 static int s_edit_seconds = 0;
 static uint8_t s_edit_color_idx = 0;
 static int s_editing_active_idx = -1; // >= 0 if editing an existing running timer
+static int s_editing_saved_idx = -1;
 static bool s_show_zero_warning = false;
 static bool s_prompt_save_or_once = false;
 static uint8_t s_color_flash_ticks = 0;
@@ -54,6 +61,68 @@ static uint32_t get_remaining_sec(const ActiveTimer *t, time_t now) {
   return (uint32_t)(t->target_ts - now);
 }
 
+#define SELECT_ROTATION_INTERVAL_MS 20
+
+static void stop_select_animation(bool snap_to_target) {
+  if (s_select_animation_timer) {
+    app_timer_cancel(s_select_animation_timer);
+    s_select_animation_timer = NULL;
+  }
+  s_select_rotation_velocity = 0.0f;
+  if (snap_to_target) s_select_rotation = s_select_rotation_target;
+}
+
+static void sync_select_rotation(void) {
+  stop_select_animation(false);
+  s_select_rotation = (float)s_select_index;
+  s_select_rotation_target = s_select_rotation;
+}
+
+static void select_animation_tick(void *context) {
+  s_select_animation_timer = NULL;
+  if (s_screen != SCREEN_SELECT || s_select_action_menu_open) return;
+
+  float error = s_select_rotation_target - s_select_rotation;
+  s_select_rotation_velocity = s_select_rotation_velocity * 0.62f + error * 0.22f;
+  s_select_rotation += s_select_rotation_velocity;
+  if (error > -0.005f && error < 0.005f &&
+      s_select_rotation_velocity > -0.005f && s_select_rotation_velocity < 0.005f) {
+    s_select_rotation = (float)s_select_index;
+    s_select_rotation_target = s_select_rotation;
+    s_select_rotation_velocity = 0.0f;
+    if (s_canvas_layer) layer_mark_dirty(s_canvas_layer);
+    return;
+  }
+
+  if (s_canvas_layer) layer_mark_dirty(s_canvas_layer);
+  s_select_animation_timer = app_timer_register(SELECT_ROTATION_INTERVAL_MS,
+                                                 select_animation_tick, NULL);
+  if (!s_select_animation_timer) {
+    APP_LOG(APP_LOG_LEVEL_ERROR, "Could not continue timer selection animation");
+    s_select_rotation = s_select_rotation_target;
+    s_select_rotation_velocity = 0.0f;
+    if (s_canvas_layer) layer_mark_dirty(s_canvas_layer);
+  }
+}
+
+static void start_select_animation(void) {
+  if (s_select_animation_timer) return;
+  s_select_animation_timer = app_timer_register(SELECT_ROTATION_INTERVAL_MS,
+                                                 select_animation_tick, NULL);
+  if (!s_select_animation_timer) {
+    APP_LOG(APP_LOG_LEVEL_ERROR, "Could not start timer selection animation");
+    sync_select_rotation();
+    if (s_canvas_layer) layer_mark_dirty(s_canvas_layer);
+  }
+}
+
+static void move_select_selection(int direction) {
+  int total = s_saved_count + 1;
+  s_select_index = (s_select_index + direction + total) % total;
+  s_select_rotation_target += (float)direction;
+  start_select_animation();
+}
+
 static void play_alarm_vibration(void) {
   switch (s_alarm_vibration) {
     case ALARM_VIBE_SHORT:
@@ -70,6 +139,7 @@ static void play_alarm_vibration(void) {
 }
 
 static void start_alarm(const ActiveTimer *timer, time_t now) {
+  stop_select_animation(true);
   s_alarm_timer_valid = timer != NULL;
   if (timer) {
     s_alarm_timer = *timer;
@@ -127,20 +197,44 @@ static void add_or_update_saved_preset(uint32_t sec, uint8_t color_idx) {
   s_saved_count++;
 }
 
-static void delete_saved_preset(int preset_idx) {
-  if (preset_idx < 0 || preset_idx >= s_saved_count) return;
+static void remove_saved_preset_at(int preset_idx) {
   for (int i = preset_idx; i < s_saved_count - 1; i++) {
     s_saved[i] = s_saved[i + 1];
   }
   s_saved_count--;
+}
+
+static void save_edited_saved_preset(int preset_idx, uint32_t sec, uint8_t color_idx) {
+  if (preset_idx < 0 || preset_idx >= s_saved_count || sec == 0) return;
+  remove_saved_preset_at(preset_idx);
+  add_or_update_saved_preset(sec, color_idx);
+  for (int i = 0; i < s_saved_count; i++) {
+    if (s_saved[i].duration_sec == sec) {
+      s_select_index = i + 1;
+      break;
+    }
+  }
+  s_editing_saved_idx = -1;
+  s_screen = SCREEN_SELECT;
+  sync_select_rotation();
+  storage_save_all(&s_settings, s_saved, s_saved_count, s_active, s_active_count);
+}
+
+static void delete_saved_preset(int preset_idx) {
+  if (preset_idx < 0 || preset_idx >= s_saved_count) return;
+  remove_saved_preset_at(preset_idx);
   if (s_select_index > s_saved_count) {
     s_select_index = s_saved_count;
   }
+  s_select_action_menu_open = false;
+  sync_select_rotation();
   storage_save_all(&s_settings, s_saved, s_saved_count, s_active, s_active_count);
 }
 
 static void start_timer_instance(uint32_t duration_sec, uint8_t color_idx, bool is_once_only) {
   if (duration_sec == 0) return;
+  stop_select_animation(true);
+  s_select_action_menu_open = false;
   time_t now = time(NULL);
 
   if (s_editing_active_idx >= 0 && s_editing_active_idx < s_active_count) {
@@ -173,6 +267,7 @@ static void start_timer_instance(uint32_t duration_sec, uint8_t color_idx, bool 
   }
 
   s_editing_active_idx = -1;
+  s_editing_saved_idx = -1;
   s_featured_offset = 0;
   s_edit_icon_ttl = 6; // Display pixel-pencil edit button for 6 seconds
   s_paused_menu_open = false;
@@ -244,6 +339,8 @@ static void remove_active_timer(int idx) {
     s_paused_menu_open = false;
     s_screen = SCREEN_SELECT;
     s_select_index = 0;
+    s_select_action_menu_open = false;
+    sync_select_rotation();
   } else {
     s_featured_offset %= s_active_count;
   }
@@ -252,7 +349,10 @@ static void remove_active_timer(int idx) {
 }
 
 static void open_creator_new(void) {
+  stop_select_animation(true);
+  s_select_action_menu_open = false;
   s_editing_active_idx = -1;
+  s_editing_saved_idx = -1;
   s_creator_field = CREATOR_FIELD_MINUTES;
   s_edit_hours = 0;
   s_edit_minutes = 5;
@@ -264,8 +364,26 @@ static void open_creator_new(void) {
   layer_mark_dirty(s_canvas_layer);
 }
 
+static void open_creator_edit_saved(int saved_idx) {
+  if (saved_idx < 0 || saved_idx >= s_saved_count) return;
+  stop_select_animation(true);
+  s_select_action_menu_open = false;
+  s_editing_active_idx = -1;
+  s_editing_saved_idx = saved_idx;
+  s_creator_field = CREATOR_FIELD_MINUTES;
+  s_edit_hours = s_saved[saved_idx].duration_sec / 3600;
+  s_edit_minutes = (s_saved[saved_idx].duration_sec % 3600) / 60;
+  s_edit_seconds = s_saved[saved_idx].duration_sec % 60;
+  s_edit_color_idx = s_saved[saved_idx].color_idx;
+  s_show_zero_warning = false;
+  s_prompt_save_or_once = false;
+  s_screen = SCREEN_CREATOR;
+  layer_mark_dirty(s_canvas_layer);
+}
+
 static void open_creator_edit_active(int active_idx) {
   if (active_idx < 0 || active_idx >= s_active_count) return;
+  s_editing_saved_idx = -1;
   time_t now = time(NULL);
   uint32_t rem = get_remaining_sec(&s_active[active_idx], now);
   s_editing_active_idx = active_idx;
@@ -286,66 +404,204 @@ static void format_short_label(uint32_t sec, char *buf, size_t len) {
   if (sec >= 3600) {
     uint32_t h = sec / 3600;
     uint32_t m = (sec % 3600) / 60;
-    if (m > 0) snprintf(buf, len, "%luh%lu", (unsigned long)h, (unsigned long)m);
+    if (m > 0) snprintf(buf, len, "%luh%lum", (unsigned long)h, (unsigned long)m);
     else snprintf(buf, len, "%luh", (unsigned long)h);
   } else if (sec >= 60) {
     uint32_t m = sec / 60;
     uint32_t s = sec % 60;
-    if (s > 0) snprintf(buf, len, "%lu:%02lu", (unsigned long)m, (unsigned long)s);
+    if (s > 0) snprintf(buf, len, "%lum%lus", (unsigned long)m, (unsigned long)s);
     else snprintf(buf, len, "%lum", (unsigned long)m);
   } else {
     snprintf(buf, len, "%lus", (unsigned long)sec);
   }
 }
 
-static void draw_select_screen(GContext *ctx, GRect bounds) {
-  GPoint center = grect_center_point(&bounds);
-  int ring_radius = (bounds.size.w < bounds.size.h ? bounds.size.w : bounds.size.h) / 2 - 42;
-  if (ring_radius < 36) ring_radius = 36;
+#define SELECT_LABEL_MAX (MAX_SAVED_TIMERS + 1)
+#define SELECT_LABEL_GAP 0
 
-  int total_items = s_saved_count + 1; // Index 0 is '+'
-  GFont font_item = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD);
-  GFont font_sub = fonts_get_system_font(FONT_KEY_GOTHIC_14);
+typedef struct {
+  char text[16];
+  GSize size;
+  GColor color;
+  int half_diagonal;
+} SelectLabel;
 
+static int select_label_half_diagonal(GSize size) {
+  float half_w = size.w / 2.0f;
+  float half_h = size.h / 2.0f;
+  return (int)(sqrtf(half_w * half_w + half_h * half_h) + 0.5f);
+}
+
+static int select_max_ring_radius(const SelectLabel *labels, int total_items, int safe_radius) {
+  int radius = safe_radius;
   for (int i = 0; i < total_items; i++) {
-    int32_t angle = (TRIG_MAX_ANGLE * i) / total_items;
-    int ix = center.x + (sin_lookup(angle) * ring_radius) / TRIG_MAX_RATIO;
-    int iy = center.y - (cos_lookup(angle) * ring_radius) / TRIG_MAX_RATIO;
+    int item_radius = safe_radius - labels[i].half_diagonal - 1;
+    if (item_radius < radius) radius = item_radius;
+  }
+  return radius > 0 ? radius : 0;
+}
 
-    bool selected = (i == s_select_index);
-    GColor item_col = (i == 0) ? GColorWhite : palette_get_color(&s_settings, s_saved[i - 1].color_idx);
-
-    if (selected) {
-      graphics_context_set_stroke_color(ctx, item_col);
-      graphics_context_set_stroke_width(ctx, 2);
-      graphics_draw_circle(ctx, GPoint(ix, iy), 18);
-      graphics_context_set_stroke_width(ctx, 1);
+static bool select_labels_fit(const SelectLabel *labels, int total_items, int radius) {
+  for (int i = 0; i < total_items; i++) {
+    for (int j = i + 1; j < total_items; j++) {
+      int slots = j - i;
+      if (slots > total_items / 2) slots = total_items - slots;
+      int32_t half_angle = (TRIG_MAX_ANGLE * slots) / (2 * total_items);
+      int32_t chord = (2 * radius * sin_lookup(half_angle)) / TRIG_MAX_RATIO;
+      if (chord < labels[i].half_diagonal + labels[j].half_diagonal + SELECT_LABEL_GAP) {
+        return false;
+      }
     }
+  }
+  return true;
+}
 
-    char label[12];
-    if (i == 0) {
-      snprintf(label, sizeof(label), "+");
-    } else {
-      format_short_label(s_saved[i - 1].duration_sec, label, sizeof(label));
+static void measure_select_labels(SelectLabel *labels, int total_items, GFont font) {
+  GRect measure_box = GRect(0, 0, 300, 64);
+  for (int i = 0; i < total_items; i++) {
+    GSize text_size = graphics_text_layout_get_content_size(
+      labels[i].text, font, measure_box, GTextOverflowModeFill, GTextAlignmentCenter);
+    labels[i].size = GSize(text_size.w + 2, text_size.h + 2);
+    labels[i].half_diagonal = select_label_half_diagonal(labels[i].size);
+  }
+}
+
+static bool select_label_overlaps(const SelectLabel *labels, const bool *visible,
+                                  int total_items, int radius, int candidate) {
+  for (int i = 0; i < total_items; i++) {
+    if (!visible[i]) continue;
+    int slots = candidate - i;
+    if (slots < 0) slots = -slots;
+    if (slots > total_items / 2) slots = total_items - slots;
+    int32_t half_angle = (TRIG_MAX_ANGLE * slots) / (2 * total_items);
+    int32_t chord = (2 * radius * sin_lookup(half_angle)) / TRIG_MAX_RATIO;
+    if (chord < labels[candidate].half_diagonal + labels[i].half_diagonal + SELECT_LABEL_GAP) {
+      return true;
     }
+  }
+  return false;
+}
 
-    graphics_context_set_text_color(ctx, item_col);
-    graphics_draw_text(ctx, label, font_item, GRect(ix - 22, iy - 12, 44, 22), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+static GFont choose_select_label_font(SelectLabel *labels, int total_items, int safe_radius,
+                                      int selected, int *ring_radius, bool *visible) {
+  static const char *font_keys[] = {
+    FONT_KEY_GOTHIC_28_BOLD,
+    FONT_KEY_GOTHIC_24_BOLD,
+    FONT_KEY_GOTHIC_18_BOLD,
+    FONT_KEY_GOTHIC_14_BOLD
+  };
+  GFont font = NULL;
+  for (int candidate = 0; candidate < (int)(sizeof(font_keys) / sizeof(font_keys[0])); candidate++) {
+    font = fonts_get_system_font(font_keys[candidate]);
+    measure_select_labels(labels, total_items, font);
+    int radius = select_max_ring_radius(labels, total_items, safe_radius);
+    if (select_labels_fit(labels, total_items, radius)) {
+      *ring_radius = radius;
+      for (int i = 0; i < total_items; i++) visible[i] = true;
+      return font;
+    }
   }
 
-  // Center status / prompt
-  graphics_context_set_text_color(ctx, GColorLightGray);
-  if (s_confirm_delete_preset && s_select_index > 0) {
-    graphics_draw_text(ctx, "Delete Preset?\nSEL: Yes  BACK: No", font_sub,
-                       GRect(center.x - 52, center.y - 18, 104, 38), GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
-  } else if (s_active_count > 0) {
-    char running_hint[24];
-    snprintf(running_hint, sizeof(running_hint), "%d Running\n(SEL to Start)", s_active_count);
-    graphics_draw_text(ctx, running_hint, font_sub,
-                       GRect(center.x - 48, center.y - 18, 96, 36), GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
-  } else {
-    graphics_draw_text(ctx, s_select_index == 0 ? "New Timer" : "Start Timer", font_sub,
-                       GRect(center.x - 45, center.y - 10, 90, 20), GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+  *ring_radius = select_max_ring_radius(labels, total_items, safe_radius);
+  for (int i = 0; i < total_items; i++) visible[i] = false;
+  visible[selected] = true;
+  for (int distance = 1; distance < total_items; distance++) {
+    int before = (selected - distance + total_items) % total_items;
+    int after = (selected + distance) % total_items;
+    if (!select_label_overlaps(labels, visible, total_items, *ring_radius, before)) {
+      visible[before] = true;
+    }
+    if (after != before &&
+        !select_label_overlaps(labels, visible, total_items, *ring_radius, after)) {
+      visible[after] = true;
+    }
+  }
+  return font;
+}
+
+static void draw_select_screen(GContext *ctx, GRect bounds) {
+  GPoint center = grect_center_point(&bounds);
+  GRect inner_bounds = render_rings_get_inner_bounds(bounds, s_active_count, false);
+  int min_dimension = inner_bounds.size.w < inner_bounds.size.h
+    ? inner_bounds.size.w : inner_bounds.size.h;
+  int safe_radius = min_dimension / 2;
+  int total_items = s_saved_count + 1;
+  SelectLabel labels[SELECT_LABEL_MAX];
+  bool visible[SELECT_LABEL_MAX];
+
+  for (int i = 0; i < total_items; i++) {
+    if (i == 0) {
+      snprintf(labels[i].text, sizeof(labels[i].text), "+");
+      labels[i].color = GColorWhite;
+    } else {
+      SavedTimer *timer = &s_saved[i - 1];
+      format_short_label(timer->duration_sec, labels[i].text, sizeof(labels[i].text));
+      labels[i].color = palette_get_color(&s_settings, timer->color_idx);
+      if (labels[i].color.argb == GColorBlack.argb) labels[i].color = GColorLightGray;
+    }
+  }
+
+  int ring_radius = 0;
+  GFont font_item = choose_select_label_font(labels, total_items, safe_radius,
+                                              s_select_index, &ring_radius, visible);
+  GFont font_popup = fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD);
+  int max_label_half_diagonal = 0;
+  for (int i = 0; i < total_items; i++) {
+    if (labels[i].half_diagonal > max_label_half_diagonal) {
+      max_label_half_diagonal = labels[i].half_diagonal;
+    }
+  }
+
+  for (int i = 0; i < total_items; i++) {
+    if (!visible[i]) continue;
+    float item_offset = (float)i - s_select_rotation;
+    float half_ring = (float)total_items / 2.0f;
+    while (item_offset >= half_ring) item_offset -= total_items;
+    while (item_offset < -half_ring) item_offset += total_items;
+    int32_t angle = (int32_t)(TRIG_MAX_ANGLE * item_offset / total_items);
+    while (angle < 0) angle += TRIG_MAX_ANGLE;
+    while (angle >= TRIG_MAX_ANGLE) angle -= TRIG_MAX_ANGLE;
+    int ix = center.x + (sin_lookup(angle) * ring_radius) / TRIG_MAX_RATIO;
+    int iy = center.y - (cos_lookup(angle) * ring_radius) / TRIG_MAX_RATIO;
+    GRect text_box = GRect(ix - labels[i].size.w / 2, iy - labels[i].size.h / 2,
+                           labels[i].size.w, labels[i].size.h);
+
+    if (i == s_select_index) {
+      graphics_context_set_fill_color(ctx, GColorBlack);
+      graphics_fill_rect(ctx, text_box, 3, GCornersAll);
+      graphics_context_set_stroke_color(ctx, GColorWhite);
+      graphics_draw_round_rect(ctx, text_box, 3);
+    }
+    graphics_context_set_text_color(ctx, i == s_select_index ? GColorWhite : labels[i].color);
+    graphics_draw_text(ctx, labels[i].text, font_item, text_box,
+                       GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+  }
+
+  if (s_select_action_menu_open && s_select_index > 0) {
+    int menu_radius = safe_radius - 2;
+    if (menu_radius > 34) menu_radius = 34;
+    if (menu_radius < 1) menu_radius = 1;
+    graphics_context_set_fill_color(ctx, GColorDarkGray);
+    graphics_fill_circle(ctx, center, menu_radius);
+    graphics_context_set_stroke_color(ctx, GColorWhite);
+    graphics_draw_circle(ctx, center, menu_radius);
+    graphics_context_set_text_color(ctx, GColorWhite);
+    int menu_text_width = menu_radius * 2 - 4;
+    graphics_draw_text(ctx, "EDIT ^", font_popup,
+                       GRect(center.x - menu_text_width / 2, center.y - 16,
+                             menu_text_width, 18),
+                       GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+    graphics_draw_text(ctx, "DELETE v", font_popup,
+                       GRect(center.x - menu_text_width / 2, center.y + 1,
+                             menu_text_width, 18),
+                       GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+  } else if (ring_radius - max_label_half_diagonal >= 14) {
+    GFont font_sub = fonts_get_system_font(FONT_KEY_GOTHIC_14);
+    graphics_context_set_text_color(ctx, GColorLightGray);
+    graphics_draw_text(ctx, s_select_index == 0 ? "SELECT: NEW" : "SELECT: START",
+                       font_sub, GRect(inner_bounds.origin.x + 2, center.y - 9,
+                                       inner_bounds.size.w - 4, 18),
+                       GTextOverflowModeFill, GTextAlignmentCenter, NULL);
   }
 }
 
@@ -557,6 +813,10 @@ static bool should_ignore_alarm_repeat(ClickRecognizerRef recognizer) {
 
 static void up_click_handler(ClickRecognizerRef recognizer, void *context) {
   if (should_ignore_alarm_repeat(recognizer)) return;
+  if (s_select_suppress_repeats) {
+    if (click_recognizer_is_repeating(recognizer)) return;
+    s_select_suppress_repeats = false;
+  }
   if (s_alarm_ringing) {
     s_alarm_action_suppress_repeats = true;
     repeat_alarm_timer();
@@ -564,9 +824,14 @@ static void up_click_handler(ClickRecognizerRef recognizer, void *context) {
   }
 
   if (s_screen == SCREEN_SELECT) {
-    s_confirm_delete_preset = false;
-    int total = s_saved_count + 1;
-    s_select_index = (s_select_index - 1 + total) % total;
+    if (s_select_action_menu_open && s_select_index > 0) {
+      s_select_action_menu_open = false;
+      s_select_suppress_repeats = true;
+      open_creator_edit_saved(s_select_index - 1);
+      return;
+    }
+    move_select_selection(-1);
+    return;
   } else if (s_screen == SCREEN_CREATOR) {
     s_show_zero_warning = false;
     if (s_prompt_save_or_once) return;
@@ -589,6 +854,10 @@ static void up_click_handler(ClickRecognizerRef recognizer, void *context) {
 
 static void down_click_handler(ClickRecognizerRef recognizer, void *context) {
   if (should_ignore_alarm_repeat(recognizer)) return;
+  if (s_select_suppress_repeats) {
+    if (click_recognizer_is_repeating(recognizer)) return;
+    s_select_suppress_repeats = false;
+  }
   if (s_alarm_ringing) {
     s_alarm_action_suppress_repeats = true;
     snooze_alarm(false);
@@ -596,9 +865,14 @@ static void down_click_handler(ClickRecognizerRef recognizer, void *context) {
   }
 
   if (s_screen == SCREEN_SELECT) {
-    s_confirm_delete_preset = false;
-    int total = s_saved_count + 1;
-    s_select_index = (s_select_index + 1) % total;
+    if (s_select_action_menu_open && s_select_index > 0) {
+      s_select_suppress_repeats = true;
+      delete_saved_preset(s_select_index - 1);
+      layer_mark_dirty(s_canvas_layer);
+      return;
+    }
+    move_select_selection(1);
+    return;
   } else if (s_screen == SCREEN_CREATOR) {
     s_show_zero_warning = false;
     if (s_prompt_save_or_once) {
@@ -628,9 +902,10 @@ static void select_click_handler(ClickRecognizerRef recognizer, void *context) {
   if (s_alarm_ringing) { dismiss_alarm_if_ringing(); return; }
 
   if (s_screen == SCREEN_SELECT) {
-    if (s_confirm_delete_preset && s_select_index > 0) {
-      delete_saved_preset(s_select_index - 1);
-      s_confirm_delete_preset = false;
+    if (s_select_action_menu_open) {
+      s_select_action_menu_open = false;
+      layer_mark_dirty(s_canvas_layer);
+      return;
     } else if (s_select_index == 0) {
       open_creator_new();
     } else {
@@ -656,6 +931,11 @@ static void select_click_handler(ClickRecognizerRef recognizer, void *context) {
       if (total_sec == 0) {
         s_show_zero_warning = true;
         vibes_short_pulse();
+      } else if (s_editing_saved_idx >= 0 && s_editing_saved_idx < s_saved_count) {
+        save_edited_saved_preset(s_editing_saved_idx, total_sec, s_edit_color_idx);
+        s_prompt_save_or_once = false;
+        layer_mark_dirty(s_canvas_layer);
+        return;
       } else if (s_editing_active_idx >= 0 || duration_exists_in_saved(total_sec)) {
         start_timer_instance(total_sec, s_edit_color_idx, false);
       } else {
@@ -706,7 +986,8 @@ static void select_long_click_handler(ClickRecognizerRef recognizer, void *conte
     vibes_short_pulse();
     layer_mark_dirty(s_canvas_layer);
   } else if (s_screen == SCREEN_SELECT && s_select_index > 0) {
-    s_confirm_delete_preset = !s_confirm_delete_preset;
+    stop_select_animation(true);
+    s_select_action_menu_open = true;
     vibes_short_pulse();
     layer_mark_dirty(s_canvas_layer);
   } else if (s_screen == SCREEN_RUNNING && s_active_count > 0 && !s_paused_menu_open) {
@@ -727,8 +1008,12 @@ static void back_click_handler(ClickRecognizerRef recognizer, void *context) {
       s_creator_field = CREATOR_FIELD_HOURS;
     } else {
       // From HOURS, BACK cancels and returns to previous screen
+      bool editing_saved = s_editing_saved_idx >= 0;
       s_editing_active_idx = -1;
-      s_screen = (s_active_count > 0) ? SCREEN_RUNNING : SCREEN_SELECT;
+      s_editing_saved_idx = -1;
+      s_screen = editing_saved ? SCREEN_SELECT :
+        ((s_active_count > 0) ? SCREEN_RUNNING : SCREEN_SELECT);
+      if (s_screen == SCREEN_SELECT) sync_select_rotation();
     }
     layer_mark_dirty(s_canvas_layer);
   } else if (s_screen == SCREEN_RUNNING) {
@@ -739,14 +1024,17 @@ static void back_click_handler(ClickRecognizerRef recognizer, void *context) {
       // Return to Timer Select without stopping running timers
       s_select_index = 0;
       s_screen = SCREEN_SELECT;
+      s_select_action_menu_open = false;
+      sync_select_rotation();
     }
     layer_mark_dirty(s_canvas_layer);
   } else if (s_screen == SCREEN_SELECT) {
-    if (s_confirm_delete_preset) {
-      s_confirm_delete_preset = false;
+    if (s_select_action_menu_open) {
+      s_select_action_menu_open = false;
       layer_mark_dirty(s_canvas_layer);
     } else {
       // Exit app; persistent timestamps + Wakeup keep timers alive
+      stop_select_animation(true);
       window_stack_pop_all(true);
     }
   }
@@ -902,6 +1190,9 @@ static void apply_manager_settings(DictionaryIterator *iter) {
   if (!palette_contains(s_settings.palette_order, count, s_alarm_color_idx)) {
     s_alarm_color_idx = replacement;
   }
+  if (s_select_index > s_saved_count) s_select_index = s_saved_count;
+  s_select_action_menu_open = false;
+  sync_select_rotation();
 }
 
 static void inbox_received_callback(DictionaryIterator *iter, void *context) {
