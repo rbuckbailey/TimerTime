@@ -49,7 +49,9 @@
       "KEY_CLOCK_ALIGN": 220,
       "KEY_RING_SORT_METRIC": 221,
       "KEY_LCD_REAL_LIGHT": 222,
-      "KEY_PRIMARY_TINT": 223
+      "KEY_PRIMARY_TINT": 223,
+      "KEY_CUSTOM_FONT_DATA": 224,
+      "KEY_CUSTOM_FONT_CHUNK": 225
     },
     "resources": {
       "media": []

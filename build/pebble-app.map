@@ -85,6 +85,8 @@ Discarded input sections
  .bss           0x00000000        0x0 src/message_keys.auto.c.17.o
  .data.MESSAGE_KEY_KEY_MANAGER_DATA
                 0x00000000        0x4 src/message_keys.auto.c.17.o
+ .data.MESSAGE_KEY_KEY_CUSTOM_FONT_DATA
+                0x00000000        0x4 src/message_keys.auto.c.17.o
  .bss           0x00000000        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
  .text.accel_data_service_subscribe__deprecated
                 0x00000000        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
@@ -1481,7 +1483,7 @@ END GROUP
  .note.gnu.build-id
                 0x00000084       0x24 linker stubs
 
-.text           0x000000a8     0x6b34
+.text           0x000000a8     0x7200
  *(.text)
  .text          0x000000a8       0x14 /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
  .text          0x000000bc      0x21c /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/thumb/v7-m/nofp/libgcc.a(_arm_addsubsf3.o)
@@ -1589,636 +1591,664 @@ END GROUP
  .text.down_click_handler
                 0x0000179c      0x250 src/c/main.c.17.o
  .text.inbox_received_callback
-                0x000019ec      0x99c src/c/main.c.17.o
+                0x000019ec      0xc14 src/c/main.c.17.o
  .text.canvas_update_proc
-                0x00002388     0x1084 src/c/main.c.17.o
+                0x00002600     0x1084 src/c/main.c.17.o
  .text.select_click_handler
-                0x0000340c      0x484 src/c/main.c.17.o
+                0x00003684      0x484 src/c/main.c.17.o
  .text.startup.main
-                0x00003890      0x37c src/c/main.c.17.o
-                0x00003890                main
+                0x00003b08      0x400 src/c/main.c.17.o
+                0x00003b08                main
  .text.dim_lcd_color
-                0x00003c0c       0x2c src/c/render_digits.c.17.o
+                0x00003f08       0x2c src/c/render_digits.c.17.o
  .text.append_two_digits
-                0x00003c38       0x2a src/c/render_digits.c.17.o
- .text.append_number.constprop.0
-                0x00003c62       0x3e src/c/render_digits.c.17.o
- .text.build_time_glyphs
-                0x00003ca0       0x78 src/c/render_digits.c.17.o
- .text.draw_clock_rect.constprop.0
-                0x00003d18       0xac src/c/render_digits.c.17.o
+                0x00003f34       0x2a src/c/render_digits.c.17.o
+ .text.get_lcd_pixel_color
+                0x00003f5e       0x60 src/c/render_digits.c.17.o
+ *fill*         0x00003fbe        0x2 
+ .text.draw_custom_glyph_layer
+                0x00003fc0      0x170 src/c/render_digits.c.17.o
+ .text.draw_custom_glyph
+                0x00004130       0x54 src/c/render_digits.c.17.o
  .text.draw_dot_layer
-                0x00003dc4      0x1a2 src/c/render_digits.c.17.o
- *fill*         0x00003f66        0x2 
- .text.draw_dot_glyph
-                0x00003f68      0x240 src/c/render_digits.c.17.o
+                0x00004184      0x196 src/c/render_digits.c.17.o
  .text.draw_lcd_segment
-                0x000041a8      0x324 src/c/render_digits.c.17.o
+                0x0000431a      0x302 src/c/render_digits.c.17.o
+ .text.append_number.constprop.0
+                0x0000461c       0x3e src/c/render_digits.c.17.o
+ .text.build_time_glyphs
+                0x0000465a       0x78 src/c/render_digits.c.17.o
+ .text.draw_clock_rect.constprop.0
+                0x000046d2       0xac src/c/render_digits.c.17.o
+ *fill*         0x0000477e        0x2 
  .text.draw_lcd_glyph
-                0x000044cc      0x308 src/c/render_digits.c.17.o
+                0x00004780      0x308 src/c/render_digits.c.17.o
+ .text.draw_dot_glyph
+                0x00004a88      0x240 src/c/render_digits.c.17.o
+ .text.render_digits_set_custom_font
+                0x00004cc8       0x2c src/c/render_digits.c.17.o
+                0x00004cc8                render_digits_set_custom_font
+ .text.render_digits_has_custom_font
+                0x00004cf4        0xc src/c/render_digits.c.17.o
+                0x00004cf4                render_digits_has_custom_font
  .text.render_time_digits
-                0x000047d4       0xec src/c/render_digits.c.17.o
-                0x000047d4                render_time_digits
+                0x00004d00      0x114 src/c/render_digits.c.17.o
+                0x00004d00                render_time_digits
  .text.render_edge_clock
-                0x000048c0      0x1c8 src/c/render_digits.c.17.o
-                0x000048c0                render_edge_clock
+                0x00004e14      0x1f0 src/c/render_digits.c.17.o
+                0x00004e14                render_edge_clock
  .text.ring_effective_border_width
-                0x00004a88       0x1c src/c/render_rings.c.17.o
+                0x00005004       0x1c src/c/render_rings.c.17.o
  .text.round_rect_contains
-                0x00004aa4       0x90 src/c/render_rings.c.17.o
+                0x00005020       0x90 src/c/render_rings.c.17.o
  .text.round_rect_outline_covers
-                0x00004b34       0xb6 src/c/render_rings.c.17.o
+                0x000050b0       0xb6 src/c/render_rings.c.17.o
  .text.rect_ring_track_covers_point
-                0x00004bea       0xac src/c/render_rings.c.17.o
- *fill*         0x00004c96        0x2 
+                0x00005166       0xac src/c/render_rings.c.17.o
+ *fill*         0x00005212        0x2 
  .text.ring_dither_color
-                0x00004c98       0x38 src/c/render_rings.c.17.o
+                0x00005214       0x38 src/c/render_rings.c.17.o
  .text.progress_path_segment_covers
-                0x00004cd0      0x158 src/c/render_rings.c.17.o
+                0x0000524c      0x158 src/c/render_rings.c.17.o
  .text.rect_ring_progress_covers
-                0x00004e28      0x118 src/c/render_rings.c.17.o
+                0x000053a4      0x118 src/c/render_rings.c.17.o
  .text.render_rings_get_inner_bounds
-                0x00004f40       0x78 src/c/render_rings.c.17.o
-                0x00004f40                render_rings_get_inner_bounds
+                0x000054bc       0x78 src/c/render_rings.c.17.o
+                0x000054bc                render_rings_get_inner_bounds
  .text.render_rings_prepare_mask
-                0x00004fb8      0x2d4 src/c/render_rings.c.17.o
-                0x00004fb8                render_rings_prepare_mask
+                0x00005534      0x2d4 src/c/render_rings.c.17.o
+                0x00005534                render_rings_prepare_mask
  .text.render_rings_color_at_point
-                0x0000528c      0x144 src/c/render_rings.c.17.o
-                0x0000528c                render_rings_color_at_point
+                0x00005808      0x144 src/c/render_rings.c.17.o
+                0x00005808                render_rings_color_at_point
  .text.render_active_rings
-                0x000053d0      0x478 src/c/render_rings.c.17.o
-                0x000053d0                render_active_rings
+                0x0000594c      0x478 src/c/render_rings.c.17.o
+                0x0000594c                render_active_rings
  .text.insert_sorted_preset
-                0x00005848       0x54 src/c/storage.c.17.o
+                0x00005dc4       0x54 src/c/storage.c.17.o
  .text.palette_get_color
-                0x0000589c       0x4a src/c/storage.c.17.o
-                0x0000589c                palette_get_color
- *fill*         0x000058e6        0x2 
+                0x00005e18       0x4a src/c/storage.c.17.o
+                0x00005e18                palette_get_color
+ *fill*         0x00005e62        0x2 
  .text.palette_get_name
-                0x000058e8       0x1c src/c/storage.c.17.o
-                0x000058e8                palette_get_name
+                0x00005e64       0x1c src/c/storage.c.17.o
+                0x00005e64                palette_get_name
  .text.palette_cycle_next
-                0x00005904       0x36 src/c/storage.c.17.o
-                0x00005904                palette_cycle_next
+                0x00005e80       0x36 src/c/storage.c.17.o
+                0x00005e80                palette_cycle_next
  .text.palette_next_available
-                0x0000593a       0x4a src/c/storage.c.17.o
-                0x0000593a                palette_next_available
+                0x00005eb6       0x4a src/c/storage.c.17.o
+                0x00005eb6                palette_next_available
  .text.storage_save_all
-                0x00005984       0x4e src/c/storage.c.17.o
-                0x00005984                storage_save_all
- *fill*         0x000059d2        0x2 
+                0x00005f00       0x4e src/c/storage.c.17.o
+                0x00005f00                storage_save_all
+ *fill*         0x00005f4e        0x2 
  .text.storage_init
-                0x000059d4      0x35c src/c/storage.c.17.o
-                0x000059d4                storage_init
+                0x00005f50      0x35c src/c/storage.c.17.o
+                0x00005f50                storage_init
  .text.storage_schedule_next_wakeup
-                0x00005d30       0x5c src/c/storage.c.17.o
-                0x00005d30                storage_schedule_next_wakeup
+                0x000062ac       0x5c src/c/storage.c.17.o
+                0x000062ac                storage_schedule_next_wakeup
  .text.timeline_send_pin_action
-                0x00005d8c       0xc8 src/c/storage.c.17.o
-                0x00005d8c                timeline_send_pin_action
+                0x00006308       0xc8 src/c/storage.c.17.o
+                0x00006308                timeline_send_pin_action
  .text.app_event_loop
-                0x00005e54        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005e54                app_event_loop
- .text.app_log  0x00005e60        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005e60                app_log
+                0x000063d0        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000063d0                app_event_loop
+ .text.app_log  0x000063dc        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000063dc                app_log
  .text.app_message_open
-                0x00005e6c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005e6c                app_message_open
+                0x000063e8        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000063e8                app_message_open
  .text.app_timer_cancel
-                0x00005e78        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005e78                app_timer_cancel
+                0x000063f4        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000063f4                app_timer_cancel
  .text.app_timer_register
-                0x00005e84        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005e84                app_timer_register
+                0x00006400        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006400                app_timer_register
  .text.clock_is_24h_style
-                0x00005e90        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005e90                clock_is_24h_style
+                0x0000640c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x0000640c                clock_is_24h_style
  .text.cos_lookup
-                0x00005e9c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005e9c                cos_lookup
+                0x00006418        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006418                cos_lookup
  .text.dict_find
-                0x00005ea8        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005ea8                dict_find
+                0x00006424        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006424                dict_find
  .text.dict_write_cstring
-                0x00005eb4        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005eb4                dict_write_cstring
+                0x00006430        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006430                dict_write_cstring
  .text.dict_write_data
-                0x00005ec0        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005ec0                dict_write_data
+                0x0000643c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x0000643c                dict_write_data
  .text.dict_write_int32
-                0x00005ecc        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005ecc                dict_write_int32
+                0x00006448        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006448                dict_write_int32
  .text.dict_write_uint32
-                0x00005ed8        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005ed8                dict_write_uint32
+                0x00006454        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006454                dict_write_uint32
  .text.dict_write_uint8
-                0x00005ee4        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005ee4                dict_write_uint8
+                0x00006460        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006460                dict_write_uint8
  .text.fonts_get_system_font
-                0x00005ef0        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005ef0                fonts_get_system_font
+                0x0000646c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x0000646c                fonts_get_system_font
  .text.graphics_draw_circle
-                0x00005efc        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005efc                graphics_draw_circle
+                0x00006478        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006478                graphics_draw_circle
  .text.graphics_draw_round_rect
-                0x00005f08        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005f08                graphics_draw_round_rect
+                0x00006484        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006484                graphics_draw_round_rect
  .text.graphics_fill_circle
-                0x00005f14        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005f14                graphics_fill_circle
+                0x00006490        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006490                graphics_fill_circle
  .text.graphics_fill_rect
-                0x00005f20        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005f20                graphics_fill_rect
+                0x0000649c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x0000649c                graphics_fill_rect
  .text.grect_center_point
-                0x00005f2c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005f2c                grect_center_point
+                0x000064a8        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000064a8                grect_center_point
  .text.layer_add_child
-                0x00005f38        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005f38                layer_add_child
+                0x000064b4        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000064b4                layer_add_child
  .text.layer_create
-                0x00005f44        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005f44                layer_create
+                0x000064c0        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000064c0                layer_create
  .text.layer_destroy
-                0x00005f50        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005f50                layer_destroy
+                0x000064cc        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000064cc                layer_destroy
  .text.layer_get_bounds
-                0x00005f5c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005f5c                layer_get_bounds
+                0x000064d8        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000064d8                layer_get_bounds
  .text.layer_mark_dirty
-                0x00005f68        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005f68                layer_mark_dirty
+                0x000064e4        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000064e4                layer_mark_dirty
  .text.layer_set_update_proc
-                0x00005f74        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005f74                layer_set_update_proc
- .text.memcpy   0x00005f80        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005f80                memcpy
- .text.memmove  0x00005f8c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005f8c                memmove
- .text.memset   0x00005f98        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005f98                memset
+                0x000064f0        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000064f0                layer_set_update_proc
+ .text.memcpy   0x000064fc        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000064fc                memcpy
+ .text.memmove  0x00006508        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006508                memmove
+ .text.memset   0x00006514        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006514                memset
  .text.persist_delete
-                0x00005fa4        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005fa4                persist_delete
+                0x00006520        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006520                persist_delete
  .text.persist_exists
-                0x00005fb0        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005fb0                persist_exists
+                0x0000652c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x0000652c                persist_exists
  .text.persist_read_int
-                0x00005fbc        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005fbc                persist_read_int
+                0x00006538        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006538                persist_read_int
  .text.persist_write_int
-                0x00005fc8        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005fc8                persist_write_int
+                0x00006544        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006544                persist_write_int
  .text.sin_lookup
-                0x00005fd4        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005fd4                sin_lookup
+                0x00006550        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006550                sin_lookup
  .text.snprintf
-                0x00005fe0        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005fe0                snprintf
- .text.strcpy   0x00005fec        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005fec                strcpy
+                0x0000655c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x0000655c                snprintf
+ .text.strcpy   0x00006568        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006568                strcpy
  .text.strftime
-                0x00005ff8        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00005ff8                strftime
- .text.strlen   0x00006004        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00006004                strlen
+                0x00006574        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006574                strftime
+ .text.strlen   0x00006580        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006580                strlen
  .text.tick_timer_service_subscribe
-                0x00006010        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00006010                tick_timer_service_subscribe
+                0x0000658c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x0000658c                tick_timer_service_subscribe
  .text.vibes_cancel
-                0x0000601c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x0000601c                vibes_cancel
+                0x00006598        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006598                vibes_cancel
  .text.vibes_double_pulse
-                0x00006028        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00006028                vibes_double_pulse
+                0x000065a4        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000065a4                vibes_double_pulse
  .text.vibes_long_pulse
-                0x00006034        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00006034                vibes_long_pulse
+                0x000065b0        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000065b0                vibes_long_pulse
  .text.vibes_short_pulse
-                0x00006040        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00006040                vibes_short_pulse
+                0x000065bc        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000065bc                vibes_short_pulse
  .text.window_create
-                0x0000604c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x0000604c                window_create
+                0x000065c8        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000065c8                window_create
  .text.window_destroy
-                0x00006058        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00006058                window_destroy
+                0x000065d4        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000065d4                window_destroy
  .text.window_get_root_layer
-                0x00006064        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00006064                window_get_root_layer
+                0x000065e0        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000065e0                window_get_root_layer
  .text.window_set_click_config_provider
-                0x00006070        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00006070                window_set_click_config_provider
+                0x000065ec        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000065ec                window_set_click_config_provider
  .text.window_set_window_handlers
-                0x0000607c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x0000607c                window_set_window_handlers
+                0x000065f8        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000065f8                window_set_window_handlers
  .text.window_stack_pop_all
-                0x00006088        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00006088                window_stack_pop_all
+                0x00006604        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006604                window_stack_pop_all
  .text.window_stack_push
-                0x00006094        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00006094                window_stack_push
+                0x00006610        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006610                window_stack_push
  .text.app_message_outbox_begin
-                0x000060a0        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x000060a0                app_message_outbox_begin
+                0x0000661c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x0000661c                app_message_outbox_begin
  .text.app_message_outbox_send
-                0x000060ac        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x000060ac                app_message_outbox_send
+                0x00006628        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006628                app_message_outbox_send
  .text.app_message_register_inbox_received
-                0x000060b8        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x000060b8                app_message_register_inbox_received
+                0x00006634        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006634                app_message_register_inbox_received
  .text.window_long_click_subscribe
-                0x000060c4        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x000060c4                window_long_click_subscribe
+                0x00006640        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006640                window_long_click_subscribe
  .text.window_single_click_subscribe
-                0x000060d0        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x000060d0                window_single_click_subscribe
+                0x0000664c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x0000664c                window_single_click_subscribe
  .text.window_single_repeating_click_subscribe
-                0x000060dc        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x000060dc                window_single_repeating_click_subscribe
+                0x00006658        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006658                window_single_repeating_click_subscribe
  .text.graphics_draw_text
-                0x000060e8        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x000060e8                graphics_draw_text
+                0x00006664        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006664                graphics_draw_text
  .text.persist_read_data
-                0x000060f4        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x000060f4                persist_read_data
+                0x00006670        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006670                persist_read_data
  .text.persist_write_data
-                0x00006100        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00006100                persist_write_data
+                0x0000667c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x0000667c                persist_write_data
  .text.graphics_text_layout_get_content_size
-                0x0000610c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x0000610c                graphics_text_layout_get_content_size
+                0x00006688        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006688                graphics_text_layout_get_content_size
  .text.click_recognizer_is_repeating
-                0x00006118        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00006118                click_recognizer_is_repeating
+                0x00006694        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006694                click_recognizer_is_repeating
  .text.launch_reason
-                0x00006124        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00006124                launch_reason
+                0x000066a0        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000066a0                launch_reason
  .text.wakeup_cancel_all
-                0x00006130        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00006130                wakeup_cancel_all
+                0x000066ac        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000066ac                wakeup_cancel_all
  .text.wakeup_get_launch_event
-                0x0000613c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x0000613c                wakeup_get_launch_event
+                0x000066b8        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000066b8                wakeup_get_launch_event
  .text.wakeup_schedule
-                0x00006148        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00006148                wakeup_schedule
+                0x000066c4        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000066c4                wakeup_schedule
  .text.graphics_context_set_fill_color
-                0x00006154        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00006154                graphics_context_set_fill_color
+                0x000066d0        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000066d0                graphics_context_set_fill_color
  .text.graphics_context_set_stroke_color
-                0x00006160        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00006160                graphics_context_set_stroke_color
+                0x000066dc        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000066dc                graphics_context_set_stroke_color
  .text.graphics_context_set_text_color
-                0x0000616c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x0000616c                graphics_context_set_text_color
+                0x000066e8        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000066e8                graphics_context_set_text_color
  .text.localtime
-                0x00006178        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00006178                localtime
- .text.time     0x00006184        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00006184                time
+                0x000066f4        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x000066f4                localtime
+ .text.time     0x00006700        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x00006700                time
  .text.grect_inset
-                0x00006190        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
-                0x00006190                grect_inset
+                0x0000670c        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+                0x0000670c                grect_inset
  .text.pbl_process_entry
-                0x0000619c       0x70 /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(entry.o)
-                0x0000619c                pbl_process_entry
- .text.sqrtf    0x0000620c       0x3c /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a(libm_a-wf_sqrt.o)
-                0x0000620c                sqrtf
+                0x00006718       0x70 /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(entry.o)
+                0x00006718                pbl_process_entry
+ .text.sqrtf    0x00006788       0x3c /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a(libm_a-wf_sqrt.o)
+                0x00006788                sqrtf
  .text.__ieee754_sqrtf
-                0x00006248       0xe4 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a(libm_a-ef_sqrt.o)
-                0x00006248                __ieee754_sqrtf
- .text.ceilf    0x0000632c       0x88 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a(libm_a-sf_ceil.o)
-                0x0000632c                ceilf
- .text.floorf   0x000063b4       0x8c /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a(libm_a-sf_floor.o)
-                0x000063b4                floorf
- .text.__errno  0x00006440        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-errno.o)
-                0x00006440                __errno
+                0x000067c4       0xe4 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a(libm_a-ef_sqrt.o)
+                0x000067c4                __ieee754_sqrtf
+ .text.ceilf    0x000068a8       0x88 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a(libm_a-sf_ceil.o)
+                0x000068a8                ceilf
+ .text.floorf   0x00006930       0x8c /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a(libm_a-sf_floor.o)
+                0x00006930                floorf
+ .text.__errno  0x000069bc        0xc /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-errno.o)
+                0x000069bc                __errno
  *(.rodata)
  *(.rodata*)
  .rodata.play_alarm_vibration.str1.1
-                0x0000644c      0x6c8 src/c/main.c.17.o
+                0x000069c8      0x816 src/c/main.c.17.o
                                  0x2b (size before relaxing)
  .rodata.move_select_selection.str1.1
-                0x00006b14       0x2a src/c/main.c.17.o
+                0x000071de       0x2a src/c/main.c.17.o
  .rodata.select_animation_tick.str1.1
-                0x00006b14       0x2d src/c/main.c.17.o
+                0x000071de       0x2d src/c/main.c.17.o
  .rodata.up_click_handler.str1.1
-                0x00006b14       0x37 src/c/main.c.17.o
+                0x000071de       0x37 src/c/main.c.17.o
  .rodata.inbox_received_callback.str1.1
-                0x00006b14      0x399 src/c/main.c.17.o
+                0x000071de      0x4ba src/c/main.c.17.o
  .rodata.canvas_update_proc.str1.1
-                0x00006b14      0x15b src/c/main.c.17.o
+                0x000071de      0x15b src/c/main.c.17.o
  .rodata.main.str1.1
-                0x00006b14       0x5d src/c/main.c.17.o
+                0x000071de       0x8a src/c/main.c.17.o
  .rodata.str1.1
-                0x00006b14       0x36 src/c/main.c.17.o
+                0x000071de       0x36 src/c/main.c.17.o
  .rodata.render_edge_clock.str1.1
-                0x00006b14        0xc src/c/render_digits.c.17.o
+                0x000071de        0xc src/c/render_digits.c.17.o
  .rodata.horizontal.1
-                0x00006b14        0x7 src/c/render_digits.c.17.o
+                0x000071de        0x7 src/c/render_digits.c.17.o
  .rodata.LCD_DIGITS
-                0x00006b1b        0xa src/c/render_digits.c.17.o
+                0x000071e5        0xa src/c/render_digits.c.17.o
  .rodata.DOT_DIGITS
-                0x00006b25       0x63 src/c/render_digits.c.17.o
+                0x000071ef       0x63 src/c/render_digits.c.17.o
+ *fill*         0x00007252        0x2 
  .rodata.CSWTCH.51
-                0x00006b88        0xc src/c/render_rings.c.17.o
+                0x00007254        0xc src/c/render_rings.c.17.o
  .rodata.bayer.0
-                0x00006b94       0x40 src/c/render_rings.c.17.o
+                0x00007260       0x40 src/c/render_rings.c.17.o
  .rodata.palette_get_name.str1.1
-                0x00006bd4        0x7 src/c/storage.c.17.o
+                0x000072a0        0x7 src/c/storage.c.17.o
  .rodata.storage_init.str1.1
-                0x00006bd4        0x9 src/c/storage.c.17.o
+                0x000072a0        0x9 src/c/storage.c.17.o
  .rodata.timeline_send_pin_action.str1.1
-                0x00006bd4       0x31 src/c/storage.c.17.o
+                0x000072a0       0x31 src/c/storage.c.17.o
  .rodata.str1.1
-                0x00006bd4       0x45 src/c/storage.c.17.o
- .rodata.tiny   0x00006bd4        0x4 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a(libm_a-ef_sqrt.o)
- .rodata.one    0x00006bd8        0x4 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a(libm_a-ef_sqrt.o)
+                0x000072a0       0x45 src/c/storage.c.17.o
+ .rodata.tiny   0x000072a0        0x4 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a(libm_a-ef_sqrt.o)
+ .rodata.one    0x000072a4        0x4 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a(libm_a-ef_sqrt.o)
 
-.glue_7         0x00006bdc        0x0
- .glue_7        0x00006bdc        0x0 linker stubs
+.glue_7         0x000072a8        0x0
+ .glue_7        0x000072a8        0x0 linker stubs
 
-.glue_7t        0x00006bdc        0x0
- .glue_7t       0x00006bdc        0x0 linker stubs
+.glue_7t        0x000072a8        0x0
+ .glue_7t       0x000072a8        0x0 linker stubs
 
-.vfp11_veneer   0x00006bdc        0x0
- .vfp11_veneer  0x00006bdc        0x0 linker stubs
+.vfp11_veneer   0x000072a8        0x0
+ .vfp11_veneer  0x000072a8        0x0 linker stubs
 
-.v4_bx          0x00006bdc        0x0
- .v4_bx         0x00006bdc        0x0 linker stubs
+.v4_bx          0x000072a8        0x0
+ .v4_bx         0x000072a8        0x0 linker stubs
 
-.iplt           0x00006bdc        0x0
- .iplt          0x00006bdc        0x0 src/c/main.c.17.o
+.iplt           0x000072a8        0x0
+ .iplt          0x000072a8        0x0 src/c/main.c.17.o
 
-.rel.dyn        0x00006bdc        0x0
- .rel.iplt      0x00006bdc        0x0 src/c/main.c.17.o
- .rel.got       0x00006bdc        0x0 src/c/main.c.17.o
+.rel.dyn        0x000072a8        0x0
+ .rel.iplt      0x000072a8        0x0 src/c/main.c.17.o
+ .rel.got       0x000072a8        0x0 src/c/main.c.17.o
 
-.data           0x00006be0      0x200
+.data           0x000072a8      0x208
  *(.data)
- .data          0x00006be0        0x0 src/c/main.c.17.o
- .data          0x00006be0        0x0 src/c/render_digits.c.17.o
- .data          0x00006be0        0x0 src/c/render_rings.c.17.o
- .data          0x00006be0        0x0 src/c/storage.c.17.o
- .data          0x00006be0        0x0 emery/appinfo.auto.c.17.o
- .data          0x00006be0        0x0 emery/src/resource_ids.auto.c.17.o
- .data          0x00006be0        0x0 src/message_keys.auto.c.17.o
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(entry.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a(libm_a-wf_sqrt.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a(libm_a-ef_sqrt.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a(libm_a-sf_ceil.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a(libm_a-sf_floor.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/thumb/v7-m/nofp/libgcc.a(_arm_mulsf3.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/thumb/v7-m/nofp/libgcc.a(_arm_addsubsf3.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/thumb/v7-m/nofp/libgcc.a(_arm_muldivsf3.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/thumb/v7-m/nofp/libgcc.a(_arm_cmpsf2.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/thumb/v7-m/nofp/libgcc.a(_arm_unordsf2.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/thumb/v7-m/nofp/libgcc.a(_arm_fixsfsi.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-errno.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-impure.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-findfp.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-lock.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-mallocr.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-mlock.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-fwalk.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-fclose.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-fflush.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-stdio.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-closer.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-reent.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-lseekr.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-readr.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-sbrkr.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-writer.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-sysconf.o)
- .data          0x00006be0        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-freer.o)
+ .data          0x000072a8        0x0 src/c/main.c.17.o
+ .data          0x000072a8        0x0 src/c/render_digits.c.17.o
+ .data          0x000072a8        0x0 src/c/render_rings.c.17.o
+ .data          0x000072a8        0x0 src/c/storage.c.17.o
+ .data          0x000072a8        0x0 emery/appinfo.auto.c.17.o
+ .data          0x000072a8        0x0 emery/src/resource_ids.auto.c.17.o
+ .data          0x000072a8        0x0 src/message_keys.auto.c.17.o
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(pebble.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(entry.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a(libm_a-wf_sqrt.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a(libm_a-ef_sqrt.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a(libm_a-sf_ceil.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a(libm_a-sf_floor.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/thumb/v7-m/nofp/libgcc.a(_arm_mulsf3.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/thumb/v7-m/nofp/libgcc.a(_arm_addsubsf3.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/thumb/v7-m/nofp/libgcc.a(_arm_muldivsf3.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/thumb/v7-m/nofp/libgcc.a(_arm_cmpsf2.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/thumb/v7-m/nofp/libgcc.a(_arm_unordsf2.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/thumb/v7-m/nofp/libgcc.a(_arm_fixsfsi.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-errno.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-impure.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-findfp.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-lock.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-mallocr.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-mlock.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-fwalk.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-fclose.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-fflush.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-stdio.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-closer.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-reent.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-lseekr.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-readr.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-sbrkr.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-writer.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-sysconf.o)
+ .data          0x000072a8        0x0 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-freer.o)
  *(.data.*)
  .data.rel.ro.local.font_keys.0
-                0x00006be0       0x10 src/c/main.c.17.o
+                0x000072a8       0x10 src/c/main.c.17.o
  .data.s_alarm_flash_enabled
-                0x00006bf0        0x1 src/c/main.c.17.o
+                0x000072b8        0x1 src/c/main.c.17.o
  .data.s_snooze_minutes
-                0x00006bf1        0x1 src/c/main.c.17.o
+                0x000072b9        0x1 src/c/main.c.17.o
  .data.s_alarm_vibration
-                0x00006bf2        0x1 src/c/main.c.17.o
- *fill*         0x00006bf3        0x1 
+                0x000072ba        0x1 src/c/main.c.17.o
+ *fill*         0x000072bb        0x1 
  .data.s_editing_saved_idx
-                0x00006bf4        0x4 src/c/main.c.17.o
+                0x000072bc        0x4 src/c/main.c.17.o
  .data.s_editing_active_idx
-                0x00006bf8        0x4 src/c/main.c.17.o
+                0x000072c0        0x4 src/c/main.c.17.o
  .data.s_edit_minutes
-                0x00006bfc        0x4 src/c/main.c.17.o
+                0x000072c4        0x4 src/c/main.c.17.o
  .data.s_featured_active_idx
-                0x00006c00        0x4 src/c/main.c.17.o
+                0x000072c8        0x4 src/c/main.c.17.o
  .data.s_next_timer_id
-                0x00006c04        0x4 src/c/main.c.17.o
+                0x000072cc        0x4 src/c/main.c.17.o
  .data.s_ring_border_width
-                0x00006c08        0x1 src/c/main.c.17.o
+                0x000072d0        0x1 src/c/main.c.17.o
  .data.s_ring_dither_percent
-                0x00006c09        0x1 src/c/main.c.17.o
+                0x000072d1        0x1 src/c/main.c.17.o
  .data.s_ring_order
-                0x00006c0a        0x1 src/c/main.c.17.o
+                0x000072d2        0x1 src/c/main.c.17.o
  .data.s_clock_align
-                0x00006c0b        0x1 src/c/main.c.17.o
+                0x000072d3        0x1 src/c/main.c.17.o
  .data.s_clock_size
-                0x00006c0c        0x1 src/c/main.c.17.o
- *fill*         0x00006c0d        0x3 
+                0x000072d4        0x1 src/c/main.c.17.o
+ *fill*         0x000072d5        0x3 
  .data.rel.ro.local.names.0
-                0x00006c10       0x20 src/c/storage.c.17.o
+                0x000072d8       0x20 src/c/storage.c.17.o
  .data.MESSAGE_KEY_KEY_SNOOZE_MINUTES
-                0x00006c30        0x4 src/message_keys.auto.c.17.o
-                0x00006c30                MESSAGE_KEY_KEY_SNOOZE_MINUTES
+                0x000072f8        0x4 src/message_keys.auto.c.17.o
+                0x000072f8                MESSAGE_KEY_KEY_SNOOZE_MINUTES
  .data.MESSAGE_KEY_KEY_RING_START
-                0x00006c34        0x4 src/message_keys.auto.c.17.o
-                0x00006c34                MESSAGE_KEY_KEY_RING_START
+                0x000072fc        0x4 src/message_keys.auto.c.17.o
+                0x000072fc                MESSAGE_KEY_KEY_RING_START
  .data.MESSAGE_KEY_KEY_RING_SORT_METRIC
-                0x00006c38        0x4 src/message_keys.auto.c.17.o
-                0x00006c38                MESSAGE_KEY_KEY_RING_SORT_METRIC
+                0x00007300        0x4 src/message_keys.auto.c.17.o
+                0x00007300                MESSAGE_KEY_KEY_RING_SORT_METRIC
  .data.MESSAGE_KEY_KEY_RING_ORDER
-                0x00006c3c        0x4 src/message_keys.auto.c.17.o
-                0x00006c3c                MESSAGE_KEY_KEY_RING_ORDER
+                0x00007304        0x4 src/message_keys.auto.c.17.o
+                0x00007304                MESSAGE_KEY_KEY_RING_ORDER
  .data.MESSAGE_KEY_KEY_RING_DITHER_PERCENT
-                0x00006c40        0x4 src/message_keys.auto.c.17.o
-                0x00006c40                MESSAGE_KEY_KEY_RING_DITHER_PERCENT
+                0x00007308        0x4 src/message_keys.auto.c.17.o
+                0x00007308                MESSAGE_KEY_KEY_RING_DITHER_PERCENT
  .data.MESSAGE_KEY_KEY_RING_DITHER
-                0x00006c44        0x4 src/message_keys.auto.c.17.o
-                0x00006c44                MESSAGE_KEY_KEY_RING_DITHER
+                0x0000730c        0x4 src/message_keys.auto.c.17.o
+                0x0000730c                MESSAGE_KEY_KEY_RING_DITHER
  .data.MESSAGE_KEY_KEY_RING_DIR
-                0x00006c48        0x4 src/message_keys.auto.c.17.o
-                0x00006c48                MESSAGE_KEY_KEY_RING_DIR
+                0x00007310        0x4 src/message_keys.auto.c.17.o
+                0x00007310                MESSAGE_KEY_KEY_RING_DIR
  .data.MESSAGE_KEY_KEY_RING_BORDER_WIDTH
-                0x00006c4c        0x4 src/message_keys.auto.c.17.o
-                0x00006c4c                MESSAGE_KEY_KEY_RING_BORDER_WIDTH
+                0x00007314        0x4 src/message_keys.auto.c.17.o
+                0x00007314                MESSAGE_KEY_KEY_RING_BORDER_WIDTH
  .data.MESSAGE_KEY_KEY_REQUEST_MANAGER
-                0x00006c50        0x4 src/message_keys.auto.c.17.o
-                0x00006c50                MESSAGE_KEY_KEY_REQUEST_MANAGER
+                0x00007318        0x4 src/message_keys.auto.c.17.o
+                0x00007318                MESSAGE_KEY_KEY_REQUEST_MANAGER
  .data.MESSAGE_KEY_KEY_PRIMARY_TINT
-                0x00006c54        0x4 src/message_keys.auto.c.17.o
-                0x00006c54                MESSAGE_KEY_KEY_PRIMARY_TINT
+                0x0000731c        0x4 src/message_keys.auto.c.17.o
+                0x0000731c                MESSAGE_KEY_KEY_PRIMARY_TINT
  .data.MESSAGE_KEY_KEY_PRESET_DATA
-                0x00006c58        0x4 src/message_keys.auto.c.17.o
-                0x00006c58                MESSAGE_KEY_KEY_PRESET_DATA
+                0x00007320        0x4 src/message_keys.auto.c.17.o
+                0x00007320                MESSAGE_KEY_KEY_PRESET_DATA
  .data.MESSAGE_KEY_KEY_PIN_TITLE
-                0x00006c5c        0x4 src/message_keys.auto.c.17.o
-                0x00006c5c                MESSAGE_KEY_KEY_PIN_TITLE
+                0x00007324        0x4 src/message_keys.auto.c.17.o
+                0x00007324                MESSAGE_KEY_KEY_PIN_TITLE
  .data.MESSAGE_KEY_KEY_PIN_TIMESTAMP
-                0x00006c60        0x4 src/message_keys.auto.c.17.o
-                0x00006c60                MESSAGE_KEY_KEY_PIN_TIMESTAMP
+                0x00007328        0x4 src/message_keys.auto.c.17.o
+                0x00007328                MESSAGE_KEY_KEY_PIN_TIMESTAMP
  .data.MESSAGE_KEY_KEY_PIN_THRESHOLD
-                0x00006c64        0x4 src/message_keys.auto.c.17.o
-                0x00006c64                MESSAGE_KEY_KEY_PIN_THRESHOLD
+                0x0000732c        0x4 src/message_keys.auto.c.17.o
+                0x0000732c                MESSAGE_KEY_KEY_PIN_THRESHOLD
  .data.MESSAGE_KEY_KEY_PIN_ID
-                0x00006c68        0x4 src/message_keys.auto.c.17.o
-                0x00006c68                MESSAGE_KEY_KEY_PIN_ID
+                0x00007330        0x4 src/message_keys.auto.c.17.o
+                0x00007330                MESSAGE_KEY_KEY_PIN_ID
  .data.MESSAGE_KEY_KEY_PIN_ACTION
-                0x00006c6c        0x4 src/message_keys.auto.c.17.o
-                0x00006c6c                MESSAGE_KEY_KEY_PIN_ACTION
+                0x00007334        0x4 src/message_keys.auto.c.17.o
+                0x00007334                MESSAGE_KEY_KEY_PIN_ACTION
  .data.MESSAGE_KEY_KEY_PALETTE_ORDER
-                0x00006c70        0x4 src/message_keys.auto.c.17.o
-                0x00006c70                MESSAGE_KEY_KEY_PALETTE_ORDER
+                0x00007338        0x4 src/message_keys.auto.c.17.o
+                0x00007338                MESSAGE_KEY_KEY_PALETTE_ORDER
  .data.MESSAGE_KEY_KEY_PALETTE_COUNT
-                0x00006c74        0x4 src/message_keys.auto.c.17.o
-                0x00006c74                MESSAGE_KEY_KEY_PALETTE_COUNT
+                0x0000733c        0x4 src/message_keys.auto.c.17.o
+                0x0000733c                MESSAGE_KEY_KEY_PALETTE_COUNT
  .data.MESSAGE_KEY_KEY_PALETTE_COLORS
-                0x00006c78        0x4 src/message_keys.auto.c.17.o
-                0x00006c78                MESSAGE_KEY_KEY_PALETTE_COLORS
+                0x00007340        0x4 src/message_keys.auto.c.17.o
+                0x00007340                MESSAGE_KEY_KEY_PALETTE_COLORS
  .data.MESSAGE_KEY_KEY_LCD_REAL_LIGHT
-                0x00006c7c        0x4 src/message_keys.auto.c.17.o
-                0x00006c7c                MESSAGE_KEY_KEY_LCD_REAL_LIGHT
+                0x00007344        0x4 src/message_keys.auto.c.17.o
+                0x00007344                MESSAGE_KEY_KEY_LCD_REAL_LIGHT
  .data.MESSAGE_KEY_KEY_FONT_STYLE
-                0x00006c80        0x4 src/message_keys.auto.c.17.o
-                0x00006c80                MESSAGE_KEY_KEY_FONT_STYLE
+                0x00007348        0x4 src/message_keys.auto.c.17.o
+                0x00007348                MESSAGE_KEY_KEY_FONT_STYLE
+ .data.MESSAGE_KEY_KEY_CUSTOM_FONT_CHUNK
+                0x0000734c        0x4 src/message_keys.auto.c.17.o
+                0x0000734c                MESSAGE_KEY_KEY_CUSTOM_FONT_CHUNK
  .data.MESSAGE_KEY_KEY_CLOCK_SIZE
-                0x00006c84        0x4 src/message_keys.auto.c.17.o
-                0x00006c84                MESSAGE_KEY_KEY_CLOCK_SIZE
+                0x00007350        0x4 src/message_keys.auto.c.17.o
+                0x00007350                MESSAGE_KEY_KEY_CLOCK_SIZE
  .data.MESSAGE_KEY_KEY_CLOCK_POS
-                0x00006c88        0x4 src/message_keys.auto.c.17.o
-                0x00006c88                MESSAGE_KEY_KEY_CLOCK_POS
+                0x00007354        0x4 src/message_keys.auto.c.17.o
+                0x00007354                MESSAGE_KEY_KEY_CLOCK_POS
  .data.MESSAGE_KEY_KEY_CLOCK_FORMAT
-                0x00006c8c        0x4 src/message_keys.auto.c.17.o
-                0x00006c8c                MESSAGE_KEY_KEY_CLOCK_FORMAT
+                0x00007358        0x4 src/message_keys.auto.c.17.o
+                0x00007358                MESSAGE_KEY_KEY_CLOCK_FORMAT
  .data.MESSAGE_KEY_KEY_CLOCK_ALIGN
-                0x00006c90        0x4 src/message_keys.auto.c.17.o
-                0x00006c90                MESSAGE_KEY_KEY_CLOCK_ALIGN
+                0x0000735c        0x4 src/message_keys.auto.c.17.o
+                0x0000735c                MESSAGE_KEY_KEY_CLOCK_ALIGN
  .data.MESSAGE_KEY_KEY_ALARM_VIBRATION
-                0x00006c94        0x4 src/message_keys.auto.c.17.o
-                0x00006c94                MESSAGE_KEY_KEY_ALARM_VIBRATION
+                0x00007360        0x4 src/message_keys.auto.c.17.o
+                0x00007360                MESSAGE_KEY_KEY_ALARM_VIBRATION
  .data.MESSAGE_KEY_KEY_ALARM_FLASH
-                0x00006c98        0x4 src/message_keys.auto.c.17.o
-                0x00006c98                MESSAGE_KEY_KEY_ALARM_FLASH
+                0x00007364        0x4 src/message_keys.auto.c.17.o
+                0x00007364                MESSAGE_KEY_KEY_ALARM_FLASH
  .data._impure_ptr
-                0x00006c9c        0x4 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-impure.o)
-                0x00006c9c                _impure_ptr
+                0x00007368        0x4 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-impure.o)
+                0x00007368                _impure_ptr
+ *fill*         0x0000736c        0x4 
  .data._impure_data
-                0x00006ca0      0x140 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-impure.o)
-                0x00006ca0                _impure_data
-                0x00006de0                        . = ALIGN (0x4)
-                0x00006de0                        PROVIDE (__preinit_array_start = .)
+                0x00007370      0x140 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-impure.o)
+                0x00007370                _impure_data
+                0x000074b0                        . = ALIGN (0x4)
+                0x000074b0                        PROVIDE (__preinit_array_start = .)
  *(.preinit_array)
-                0x00006de0                        PROVIDE (__preinit_array_end = .)
-                0x00006de0                        PROVIDE (__init_array_start = .)
+                0x000074b0                        PROVIDE (__preinit_array_end = .)
+                0x000074b0                        PROVIDE (__init_array_start = .)
  *(SORT_BY_INIT_PRIORITY(.init_array.*))
  *(.init_array)
-                0x00006de0                        PROVIDE (__init_array_end = .)
-                0x00006de0                        PROVIDE (__fini_array_start = .)
+                0x000074b0                        PROVIDE (__init_array_end = .)
+                0x000074b0                        PROVIDE (__fini_array_start = .)
  *(SORT_BY_INIT_PRIORITY(.fini_array.*))
  *(.fini_array)
-                0x00006de0                        PROVIDE (__fini_array_end = .)
+                0x000074b0                        PROVIDE (__fini_array_end = .)
 
-.igot.plt       0x00006de0        0x0
- .igot.plt      0x00006de0        0x0 src/c/main.c.17.o
+.igot.plt       0x000074b0        0x0
+ .igot.plt      0x000074b0        0x0 src/c/main.c.17.o
 
-.got            0x00006de0       0x6c
- .got           0x00006de0       0x6c src/c/main.c.17.o
+.got            0x000074b0       0x70
+ .got           0x000074b0       0x70 src/c/main.c.17.o
 
-.got.plt        0x00006e4c        0xc
- .got.plt       0x00006e4c        0xc src/c/main.c.17.o
-                0x00006e4c                _GLOBAL_OFFSET_TABLE_
+.got.plt        0x00007520        0xc
+ .got.plt       0x00007520        0xc src/c/main.c.17.o
+                0x00007520                _GLOBAL_OFFSET_TABLE_
 
-.bss            0x00006e58      0x350
+.bss            0x0000752c     0x13d4
  *(.bss)
  *(.bss.*)
  .bss.s_alarm_flash_timer
-                0x00006e58        0x4 src/c/main.c.17.o
+                0x0000752c        0x4 src/c/main.c.17.o
  .bss.s_alarm_flash_active
-                0x00006e5c        0x1 src/c/main.c.17.o
- *fill*         0x00006e5d        0x3 
+                0x00007530        0x1 src/c/main.c.17.o
+ *fill*         0x00007531        0x3 
  .bss.s_alarm_started_at
-                0x00006e60        0x4 src/c/main.c.17.o
+                0x00007534        0x4 src/c/main.c.17.o
  .bss.s_alarm_timer_valid
-                0x00006e64        0x1 src/c/main.c.17.o
- *fill*         0x00006e65        0x3 
+                0x00007538        0x1 src/c/main.c.17.o
+ *fill*         0x00007539        0x3 
  .bss.s_alarm_timer
-                0x00006e68       0x18 src/c/main.c.17.o
+                0x0000753c       0x18 src/c/main.c.17.o
  .bss.s_alarm_color_idx
-                0x00006e80        0x1 src/c/main.c.17.o
+                0x00007554        0x1 src/c/main.c.17.o
  .bss.s_alarm_action_suppress_repeats
-                0x00006e81        0x1 src/c/main.c.17.o
+                0x00007555        0x1 src/c/main.c.17.o
  .bss.s_alarm_ringing
-                0x00006e82        0x1 src/c/main.c.17.o
+                0x00007556        0x1 src/c/main.c.17.o
  .bss.s_timer_action_menu_open
-                0x00006e83        0x1 src/c/main.c.17.o
+                0x00007557        0x1 src/c/main.c.17.o
  .bss.s_color_flash_ticks
-                0x00006e84        0x1 src/c/main.c.17.o
+                0x00007558        0x1 src/c/main.c.17.o
  .bss.s_prompt_save_or_once
-                0x00006e85        0x1 src/c/main.c.17.o
+                0x00007559        0x1 src/c/main.c.17.o
  .bss.s_show_zero_warning
-                0x00006e86        0x1 src/c/main.c.17.o
+                0x0000755a        0x1 src/c/main.c.17.o
  .bss.s_edit_color_idx
-                0x00006e87        0x1 src/c/main.c.17.o
+                0x0000755b        0x1 src/c/main.c.17.o
  .bss.s_edit_seconds
-                0x00006e88        0x4 src/c/main.c.17.o
+                0x0000755c        0x4 src/c/main.c.17.o
  .bss.s_edit_hours
-                0x00006e8c        0x4 src/c/main.c.17.o
+                0x00007560        0x4 src/c/main.c.17.o
  .bss.s_creator_field
-                0x00006e90        0x1 src/c/main.c.17.o
+                0x00007564        0x1 src/c/main.c.17.o
  .bss.s_select_suppress_repeats
-                0x00006e91        0x1 src/c/main.c.17.o
+                0x00007565        0x1 src/c/main.c.17.o
  .bss.s_select_action_menu_open
-                0x00006e92        0x1 src/c/main.c.17.o
- *fill*         0x00006e93        0x1 
+                0x00007566        0x1 src/c/main.c.17.o
+ *fill*         0x00007567        0x1 
  .bss.s_select_animation_timer
-                0x00006e94        0x4 src/c/main.c.17.o
+                0x00007568        0x4 src/c/main.c.17.o
  .bss.s_select_rotation_velocity
-                0x00006e98        0x4 src/c/main.c.17.o
+                0x0000756c        0x4 src/c/main.c.17.o
  .bss.s_select_rotation_target
-                0x00006e9c        0x4 src/c/main.c.17.o
+                0x00007570        0x4 src/c/main.c.17.o
  .bss.s_select_rotation
-                0x00006ea0        0x4 src/c/main.c.17.o
+                0x00007574        0x4 src/c/main.c.17.o
  .bss.s_select_index
-                0x00006ea4        0x4 src/c/main.c.17.o
- .bss.s_screen  0x00006ea8        0x1 src/c/main.c.17.o
- *fill*         0x00006ea9        0x3 
+                0x00007578        0x4 src/c/main.c.17.o
+ .bss.s_screen  0x0000757c        0x1 src/c/main.c.17.o
+ *fill*         0x0000757d        0x3 
  .bss.s_active_count
-                0x00006eac        0x4 src/c/main.c.17.o
- .bss.s_active  0x00006eb0       0xc0 src/c/main.c.17.o
+                0x00007580        0x4 src/c/main.c.17.o
+ .bss.s_active  0x00007584       0xc0 src/c/main.c.17.o
  .bss.s_saved_count
-                0x00006f70        0x4 src/c/main.c.17.o
- .bss.s_saved   0x00006f74       0x60 src/c/main.c.17.o
+                0x00007644        0x4 src/c/main.c.17.o
+ .bss.s_saved   0x00007648       0x60 src/c/main.c.17.o
  .bss.s_ring_dither_style
-                0x00006fd4        0x1 src/c/main.c.17.o
+                0x000076a8        0x1 src/c/main.c.17.o
  .bss.s_ring_sort_metric
-                0x00006fd5        0x1 src/c/main.c.17.o
+                0x000076a9        0x1 src/c/main.c.17.o
  .bss.s_primary_tint
-                0x00006fd6        0x1 src/c/main.c.17.o
+                0x000076aa        0x1 src/c/main.c.17.o
  .bss.s_lcd_real_light
-                0x00006fd7        0x1 src/c/main.c.17.o
+                0x000076ab        0x1 src/c/main.c.17.o
  .bss.s_clock_format
-                0x00006fd8        0x1 src/c/main.c.17.o
- *fill*         0x00006fd9        0x1 
+                0x000076ac        0x1 src/c/main.c.17.o
+ .bss.s_custom_font_rx_active
+                0x000076ad        0x1 src/c/main.c.17.o
+ .bss.s_custom_font_rx_next_chunk
+                0x000076ae        0x1 src/c/main.c.17.o
+ .bss.s_custom_font_rx
+                0x000076af      0x840 src/c/main.c.17.o
+ *fill*         0x00007eef        0x1 
  .bss.s_settings
-                0x00006fda       0x88 src/c/main.c.17.o
- *fill*         0x00007062        0x2 
+                0x00007ef0       0x88 src/c/main.c.17.o
  .bss.s_canvas_layer
-                0x00007064        0x4 src/c/main.c.17.o
+                0x00007f78        0x4 src/c/main.c.17.o
  .bss.s_main_window
-                0x00007068        0x4 src/c/main.c.17.o
+                0x00007f7c        0x4 src/c/main.c.17.o
+ .bss.s_custom_font_loaded
+                0x00007f80        0x1 src/c/render_digits.c.17.o
+ .bss.s_custom_font_data
+                0x00007f81      0x840 src/c/render_digits.c.17.o
+ *fill*         0x000087c1        0x3 
  .bss.s_atexit_run
-                0x0000706c        0x4 /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(entry.o)
- .bss.__sf      0x00007070      0x138 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-findfp.o)
-                0x00007070                __sf
+                0x000087c4        0x4 /Users/buck/Library/Application Support/Pebble SDK/SDKs/current/sdk-core/pebble/emery/lib/libpebble.a(entry.o)
+ .bss.__sf      0x000087c8      0x138 /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-findfp.o)
+                0x000087c8                __sf
 
 DISCARD
  libc.a(*)
@@ -2231,80 +2261,80 @@ LOAD /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-
 LOAD /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libm.a
 LOAD /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/thumb/v7-m/nofp/libgcc.a
 
-.debug_info     0x00000000     0xc467
- .debug_info    0x00000000     0x64b2 src/c/main.c.17.o
- .debug_info    0x000064b2     0x23ec src/c/render_digits.c.17.o
- .debug_info    0x0000889e     0x21b7 src/c/render_rings.c.17.o
- .debug_info    0x0000aa55     0x1411 src/c/storage.c.17.o
- .debug_info    0x0000be66      0x35f emery/appinfo.auto.c.17.o
- .debug_info    0x0000c1c5       0x65 emery/src/resource_ids.auto.c.17.o
- .debug_info    0x0000c22a      0x23d src/message_keys.auto.c.17.o
+.debug_info     0x00000000     0xceae
+ .debug_info    0x00000000     0x6a43 src/c/main.c.17.o
+ .debug_info    0x00006a43     0x287c src/c/render_digits.c.17.o
+ .debug_info    0x000092bf     0x21b7 src/c/render_rings.c.17.o
+ .debug_info    0x0000b476     0x1417 src/c/storage.c.17.o
+ .debug_info    0x0000c88d      0x35f emery/appinfo.auto.c.17.o
+ .debug_info    0x0000cbec       0x65 emery/src/resource_ids.auto.c.17.o
+ .debug_info    0x0000cc51      0x25d src/message_keys.auto.c.17.o
 
-.debug_abbrev   0x00000000     0x178c
- .debug_abbrev  0x00000000      0x6e0 src/c/main.c.17.o
- .debug_abbrev  0x000006e0      0x587 src/c/render_digits.c.17.o
- .debug_abbrev  0x00000c67      0x540 src/c/render_rings.c.17.o
- .debug_abbrev  0x000011a7      0x49b src/c/storage.c.17.o
- .debug_abbrev  0x00001642       0xda emery/appinfo.auto.c.17.o
- .debug_abbrev  0x0000171c       0x26 emery/src/resource_ids.auto.c.17.o
- .debug_abbrev  0x00001742       0x4a src/message_keys.auto.c.17.o
+.debug_abbrev   0x00000000     0x182b
+ .debug_abbrev  0x00000000      0x735 src/c/main.c.17.o
+ .debug_abbrev  0x00000735      0x5d1 src/c/render_digits.c.17.o
+ .debug_abbrev  0x00000d06      0x540 src/c/render_rings.c.17.o
+ .debug_abbrev  0x00001246      0x49b src/c/storage.c.17.o
+ .debug_abbrev  0x000016e1       0xda emery/appinfo.auto.c.17.o
+ .debug_abbrev  0x000017bb       0x26 emery/src/resource_ids.auto.c.17.o
+ .debug_abbrev  0x000017e1       0x4a src/message_keys.auto.c.17.o
 
 .debug_loclists
-                0x00000000     0x86df
+                0x00000000     0x8cb6
  .debug_loclists
-                0x00000000     0x2b75 src/c/main.c.17.o
+                0x00000000     0x2e3a src/c/main.c.17.o
  .debug_loclists
-                0x00002b75     0x3679 src/c/render_digits.c.17.o
+                0x00002e3a     0x398b src/c/render_digits.c.17.o
  .debug_loclists
-                0x000061ee     0x1ad2 src/c/render_rings.c.17.o
+                0x000067c5     0x1ad2 src/c/render_rings.c.17.o
  .debug_loclists
-                0x00007cc0      0xa1f src/c/storage.c.17.o
+                0x00008297      0xa1f src/c/storage.c.17.o
 
-.debug_aranges  0x00000000      0x2c8
+.debug_aranges  0x00000000      0x2f0
  .debug_aranges
                 0x00000000      0x130 src/c/main.c.17.o
  .debug_aranges
-                0x00000130       0x80 src/c/render_digits.c.17.o
+                0x00000130       0xa8 src/c/render_digits.c.17.o
  .debug_aranges
-                0x000001b0       0x70 src/c/render_rings.c.17.o
+                0x000001d8       0x70 src/c/render_rings.c.17.o
  .debug_aranges
-                0x00000220       0x60 src/c/storage.c.17.o
+                0x00000248       0x60 src/c/storage.c.17.o
  .debug_aranges
-                0x00000280       0x18 emery/appinfo.auto.c.17.o
+                0x000002a8       0x18 emery/appinfo.auto.c.17.o
  .debug_aranges
-                0x00000298       0x18 emery/src/resource_ids.auto.c.17.o
+                0x000002c0       0x18 emery/src/resource_ids.auto.c.17.o
  .debug_aranges
-                0x000002b0       0x18 src/message_keys.auto.c.17.o
+                0x000002d8       0x18 src/message_keys.auto.c.17.o
 
 .debug_rnglists
-                0x00000000      0xf42
+                0x00000000      0xfe0
  .debug_rnglists
-                0x00000000      0x800 src/c/main.c.17.o
+                0x00000000      0x876 src/c/main.c.17.o
  .debug_rnglists
-                0x00000800      0x315 src/c/render_digits.c.17.o
+                0x00000876      0x33d src/c/render_digits.c.17.o
  .debug_rnglists
-                0x00000b15      0x2b3 src/c/render_rings.c.17.o
+                0x00000bb3      0x2b3 src/c/render_rings.c.17.o
  .debug_rnglists
-                0x00000dc8      0x17a src/c/storage.c.17.o
+                0x00000e66      0x17a src/c/storage.c.17.o
 
-.debug_line     0x00000000     0x6e81
- .debug_line    0x00000000     0x396b src/c/main.c.17.o
- .debug_line    0x0000396b     0x147a src/c/render_digits.c.17.o
- .debug_line    0x00004de5     0x10fa src/c/render_rings.c.17.o
- .debug_line    0x00005edf      0xc7d src/c/storage.c.17.o
- .debug_line    0x00006b5c      0x1ac emery/appinfo.auto.c.17.o
- .debug_line    0x00006d08       0x3e emery/src/resource_ids.auto.c.17.o
- .debug_line    0x00006d46      0x13b src/message_keys.auto.c.17.o
+.debug_line     0x00000000     0x737c
+ .debug_line    0x00000000     0x3bf8 src/c/main.c.17.o
+ .debug_line    0x00003bf8     0x16e8 src/c/render_digits.c.17.o
+ .debug_line    0x000052e0     0x10fa src/c/render_rings.c.17.o
+ .debug_line    0x000063da      0xc7d src/c/storage.c.17.o
+ .debug_line    0x00007057      0x1ac emery/appinfo.auto.c.17.o
+ .debug_line    0x00007203       0x3e emery/src/resource_ids.auto.c.17.o
+ .debug_line    0x00007241      0x13b src/message_keys.auto.c.17.o
 
-.debug_str      0x00000000     0x2fbc
- .debug_str     0x00000000     0x2fbc src/c/main.c.17.o
-                               0x25a2 (size before relaxing)
- .debug_str     0x00002fbc      0x9ff src/c/render_digits.c.17.o
- .debug_str     0x00002fbc      0xac8 src/c/render_rings.c.17.o
- .debug_str     0x00002fbc      0x9ae src/c/storage.c.17.o
- .debug_str     0x00002fbc      0x4dc emery/appinfo.auto.c.17.o
- .debug_str     0x00002fbc      0x153 emery/src/resource_ids.auto.c.17.o
- .debug_str     0x00002fbc      0x48f src/message_keys.auto.c.17.o
+.debug_str      0x00000000     0x32ae
+ .debug_str     0x00000000     0x32ae src/c/main.c.17.o
+                               0x2810 (size before relaxing)
+ .debug_str     0x000032ae      0xb1e src/c/render_digits.c.17.o
+ .debug_str     0x000032ae      0xac8 src/c/render_rings.c.17.o
+ .debug_str     0x000032ae      0x9bc src/c/storage.c.17.o
+ .debug_str     0x000032ae      0x4dc emery/appinfo.auto.c.17.o
+ .debug_str     0x000032ae      0x153 emery/src/resource_ids.auto.c.17.o
+ .debug_str     0x000032ae      0x4d2 src/message_keys.auto.c.17.o
 
 .comment        0x00000000       0x7d
  .comment       0x00000000       0x7d src/c/main.c.17.o
@@ -2416,8 +2446,8 @@ LOAD /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-
  .ARM.attributes
                 0x000005e2       0x2d /Users/buck/Library/Application Support/Pebble SDK/SDKs/4.44/toolchain/arm-none-eabi/bin/../lib/gcc/arm-none-eabi/14.2.1/../../../../arm-none-eabi/lib/thumb/v7-m/nofp/libc.a(libc_a-freer.o)
 
-.debug_frame    0x00000000      0xb00
+.debug_frame    0x00000000      0xbac
  .debug_frame   0x00000000      0x5a4 src/c/main.c.17.o
- .debug_frame   0x000005a4      0x254 src/c/render_digits.c.17.o
- .debug_frame   0x000007f8      0x1b8 src/c/render_rings.c.17.o
- .debug_frame   0x000009b0      0x150 src/c/storage.c.17.o
+ .debug_frame   0x000005a4      0x300 src/c/render_digits.c.17.o
+ .debug_frame   0x000008a4      0x1b8 src/c/render_rings.c.17.o
+ .debug_frame   0x00000a5c      0x150 src/c/storage.c.17.o

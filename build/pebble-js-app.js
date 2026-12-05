@@ -153,6 +153,78 @@
 	  return defaultValue ? 1 : 0;
 	}
 	
+	function buildCustomFontChunks(settings) {
+	  var encoded = getSettingValue(settings, 'KEY_CUSTOM_FONT_DATA', '');
+	  if (!encoded) return [];
+	
+	  var fontData;
+	  try {
+	    fontData = JSON.parse(encoded);
+	  } catch (error) {
+	    console.error('Invalid imported font data: ' + error);
+	    return [];
+	  }
+	  if (!fontData || fontData.version !== 1 || fontData.width !== 32 ||
+	      fontData.height !== 48 || typeof fontData.data !== 'string') {
+	    console.error('Unsupported imported font data');
+	    return [];
+	  }
+	
+	  var bytes = decodeBase64(fontData.data);
+	  if (!bytes || bytes.length !== 2112) {
+	    console.error('Imported font has an invalid bitmap size');
+	    return [];
+	  }
+	
+	  var chunkSize = 220;
+	  var chunkCount = Math.ceil(bytes.length / chunkSize);
+	  var chunks = [];
+	  for (var index = 0; index < chunkCount; index++) {
+	    var start = index * chunkSize;
+	    var chunk = [index, chunkCount];
+	    for (var offset = start; offset < Math.min(start + chunkSize, bytes.length); offset++) {
+	      chunk.push(bytes[offset]);
+	    }
+	    chunks.push(chunk);
+	  }
+	  return chunks;
+	}
+	
+	function decodeBase64(encoded) {
+	  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return null;
+	  var alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+	  var bytes = [];
+	  var buffer = 0;
+	  var bits = 0;
+	  for (var i = 0; i < encoded.length; i++) {
+	    var character = encoded.charAt(i);
+	    if (character === '=') break;
+	    var value = alphabet.indexOf(character);
+	    if (value < 0) return null;
+	    buffer = (buffer << 6) | value;
+	    bits += 6;
+	    if (bits >= 8) {
+	      bits -= 8;
+	      bytes.push((buffer >> bits) & 255);
+	      buffer &= (1 << bits) - 1;
+	    }
+	  }
+	  return bytes;
+	}
+	
+	function sendCustomFontChunks(chunks, index, callback) {
+	  if (index >= chunks.length) {
+	    callback();
+	    return;
+	  }
+	  Pebble.sendAppMessage({ KEY_CUSTOM_FONT_CHUNK: chunks[index] }, function() {
+	    sendCustomFontChunks(chunks, index + 1, callback);
+	  }, function(error) {
+	    console.error('Failed to send imported font data: ' + JSON.stringify(error));
+	    callback();
+	  });
+	}
+	
 	function buildManagerMessage(settings) {
 	  var managerData = getSettingValue(settings, 'KEY_MANAGER_DATA', '');
 	  var manager;
@@ -216,6 +288,7 @@
 	Pebble.addEventListener('webviewclosed', function(e) {
 	  if (!e || !e.response) return;
 	  var settings = clay.getSettings(e.response, false);
+	  var customFontChunks = buildCustomFontChunks(settings);
 	  var dict = {
 	    KEY_FONT_STYLE: getIntegerSetting(settings, 'KEY_FONT_STYLE', 0),
 	    KEY_RING_ORDER: getIntegerSetting(settings, 'KEY_RING_ORDER', 1),
@@ -244,16 +317,18 @@
 	    console.error('Timer and palette changes were not saved because watch data could not be synced');
 	  }
 	
-	  Pebble.sendAppMessage(dict, function() {
-	    console.log('Saved app settings');
-	    if (!managerDict) return;
-	    Pebble.sendAppMessage(managerDict, function() {
-	      console.log('Saved timer and palette settings');
+	  sendCustomFontChunks(customFontChunks, 0, function() {
+	    Pebble.sendAppMessage(dict, function() {
+	      console.log('Saved app settings');
+	      if (!managerDict) return;
+	      Pebble.sendAppMessage(managerDict, function() {
+	        console.log('Saved timer and palette settings');
+	      }, function(error) {
+	        console.error('Failed to send timer and palette settings: ' + JSON.stringify(error));
+	      });
 	    }, function(error) {
-	      console.error('Failed to send timer and palette settings: ' + JSON.stringify(error));
+	      console.error('Failed to send app settings to the watch: ' + JSON.stringify(error));
 	    });
-	  }, function(error) {
-	    console.error('Failed to send app settings to the watch: ' + JSON.stringify(error));
 	  });
 	});
 	
@@ -501,7 +576,7 @@
 /* 5 */
 /***/ (function(module, exports) {
 
-	module.exports = {"KEY_ALARM_FLASH":218,"KEY_ALARM_VIBRATION":213,"KEY_CLOCK_ALIGN":220,"KEY_CLOCK_FORMAT":211,"KEY_CLOCK_POS":103,"KEY_CLOCK_SIZE":219,"KEY_FONT_STYLE":100,"KEY_LCD_REAL_LIGHT":222,"KEY_MANAGER_DATA":209,"KEY_PALETTE_COLORS":206,"KEY_PALETTE_COUNT":207,"KEY_PALETTE_ORDER":105,"KEY_PIN_ACTION":200,"KEY_PIN_ID":201,"KEY_PIN_THRESHOLD":104,"KEY_PIN_TIMESTAMP":202,"KEY_PIN_TITLE":203,"KEY_PRESET_DATA":208,"KEY_PRIMARY_TINT":223,"KEY_REQUEST_MANAGER":210,"KEY_RING_BORDER_WIDTH":217,"KEY_RING_DIR":102,"KEY_RING_DITHER":215,"KEY_RING_DITHER_PERCENT":216,"KEY_RING_ORDER":212,"KEY_RING_SORT_METRIC":221,"KEY_RING_START":101,"KEY_SNOOZE_MINUTES":214}
+	module.exports = {"KEY_ALARM_FLASH":218,"KEY_ALARM_VIBRATION":213,"KEY_CLOCK_ALIGN":220,"KEY_CLOCK_FORMAT":211,"KEY_CLOCK_POS":103,"KEY_CLOCK_SIZE":219,"KEY_CUSTOM_FONT_CHUNK":225,"KEY_CUSTOM_FONT_DATA":224,"KEY_FONT_STYLE":100,"KEY_LCD_REAL_LIGHT":222,"KEY_MANAGER_DATA":209,"KEY_PALETTE_COLORS":206,"KEY_PALETTE_COUNT":207,"KEY_PALETTE_ORDER":105,"KEY_PIN_ACTION":200,"KEY_PIN_ID":201,"KEY_PIN_THRESHOLD":104,"KEY_PIN_TIMESTAMP":202,"KEY_PIN_TITLE":203,"KEY_PRESET_DATA":208,"KEY_PRIMARY_TINT":223,"KEY_REQUEST_MANAGER":210,"KEY_RING_BORDER_WIDTH":217,"KEY_RING_DIR":102,"KEY_RING_DITHER":215,"KEY_RING_DITHER_PERCENT":216,"KEY_RING_ORDER":212,"KEY_RING_SORT_METRIC":221,"KEY_RING_START":101,"KEY_SNOOZE_MINUTES":214}
 
 /***/ }),
 /* 6 */
@@ -526,7 +601,8 @@
 	        "defaultValue": "0",
 	        "options": [
 	          { "label": "Dot-Matrix (9-dot tall)", "value": "0" },
-	          { "label": "Segmented LCD", "value": "1" }
+	          { "label": "Segmented LCD", "value": "1" },
+	          { "label": "Imported TTF/OTF", "value": "2" }
 	        ]
 	      },
 	      {
@@ -733,6 +809,15 @@
 	  },
 	  {
 	    "type": "input",
+	    "messageKey": "KEY_CUSTOM_FONT_DATA",
+	    "label": "Imported digit font data",
+	    "defaultValue": "",
+	    "attributes": {
+	      "type": "hidden"
+	    }
+	  },
+	  {
+	    "type": "input",
 	    "messageKey": "KEY_MANAGER_DATA",
 	    "label": "Timer and palette data",
 	    "defaultValue": "",
@@ -756,10 +841,14 @@
 	
 	  clay.on(clay.EVENTS.AFTER_BUILD, function() {
 	    var managerItem = clay.getItemByMessageKey('KEY_MANAGER_DATA');
+	    var customFontItem = clay.getItemByMessageKey('KEY_CUSTOM_FONT_DATA');
+	    var fontStyleItem = clay.getItemByMessageKey('KEY_FONT_STYLE');
 	    var form = document.getElementById('main-form');
 	    if (!managerItem || !form) return;
+	    var submit = form.querySelector('button[type="submit"],input[type="submit"]');
 	
 	    managerItem.hide();
+	    if (customFontItem) customFontItem.hide();
 	
 	    var defaults = {
 	      timers: [
@@ -828,6 +917,7 @@
 	    var paletteSection = document.createElement('div');
 	    var timerList = document.createElement('div');
 	    var paletteList = document.createElement('div');
+	    var fontSection = document.createElement('div');
 	
 	    function button(label, handler) {
 	      var element = document.createElement('button');
@@ -843,6 +933,153 @@
 	      if (input) element.appendChild(input);
 	      return element;
 	    }
+	
+	    function rasterizeImportedFont(file, status) {
+	      status.textContent = 'Reading and rasterizing font...';
+	      if (submit) submit.disabled = true;
+	      function fail(message) {
+	        status.textContent = message;
+	        if (submit) submit.disabled = false;
+	      }
+	      if (!customFontItem || !fontStyleItem) {
+	        fail('Imported fonts are unavailable in this configuration page.');
+	        return;
+	      }
+	      if (!/\.(ttf|otf)$/i.test(file.name)) {
+	        fail('Choose a .ttf or .otf font file.');
+	        return;
+	      }
+	      if (typeof FontFace === 'undefined' || !document.fonts) {
+	        fail('This phone browser cannot load local fonts.');
+	        return;
+	      }
+	
+	      var reader = new FileReader();
+	      reader.onerror = function() {
+	        fail('Could not read the selected font file.');
+	      };
+	      reader.onload = function() {
+	        var family = 'TimerTimeImport' + Date.now();
+	        var face = new FontFace(family, 'url("' + reader.result + '")');
+	        face.load().then(function(loadedFace) {
+	          document.fonts.add(loadedFace);
+	          var width = 128;
+	          var height = 192;
+	          var glyphs = '0123456789:';
+	          var canvas = document.createElement('canvas');
+	          canvas.width = width;
+	          canvas.height = height;
+	          var context = canvas.getContext('2d');
+	          if (!context) {
+	            fail('Could not rasterize the selected font.');
+	            return;
+	          }
+	
+	          context.font = '100px "' + family + '"';
+	          context.textAlign = 'center';
+	          context.textBaseline = 'alphabetic';
+	          var maxWidth = 0;
+	          var maxHeight = 0;
+	          for (var i = 0; i < 10; i++) {
+	            var metrics = context.measureText(glyphs.charAt(i));
+	            var glyphWidth = typeof metrics.actualBoundingBoxLeft === 'number' &&
+	              typeof metrics.actualBoundingBoxRight === 'number'
+	              ? metrics.actualBoundingBoxLeft + metrics.actualBoundingBoxRight
+	              : metrics.width;
+	            var glyphHeight = typeof metrics.actualBoundingBoxAscent === 'number' &&
+	              typeof metrics.actualBoundingBoxDescent === 'number'
+	              ? metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent
+	              : 100;
+	            if (glyphWidth > maxWidth) maxWidth = glyphWidth;
+	            if (glyphHeight > maxHeight) maxHeight = glyphHeight;
+	          }
+	          if (!maxWidth || !maxHeight) {
+	            fail('The selected font has no usable digit glyphs.');
+	            return;
+	          }
+	
+	          var fontSize = 100 * Math.min((width - 8) / maxWidth, (height - 8) / maxHeight);
+	          context.font = fontSize + 'px "' + family + '"';
+	          context.fillStyle = '#fff';
+	          var small = document.createElement('canvas');
+	          small.width = 32;
+	          small.height = 48;
+	          var smallContext = small.getContext('2d');
+	          if (!smallContext) {
+	            fail('Could not rasterize the selected font.');
+	            return;
+	          }
+	          var bitmap = new Array(11 * 192);
+	          for (var byteIndex = 0; byteIndex < bitmap.length; byteIndex++) bitmap[byteIndex] = 0;
+	
+	          for (var glyphIndex = 0; glyphIndex < glyphs.length; glyphIndex++) {
+	            context.clearRect(0, 0, width, height);
+	            var glyphMetrics = context.measureText(glyphs.charAt(glyphIndex));
+	            var ascent = typeof glyphMetrics.actualBoundingBoxAscent === 'number'
+	              ? glyphMetrics.actualBoundingBoxAscent : fontSize * 0.8;
+	            var descent = typeof glyphMetrics.actualBoundingBoxDescent === 'number'
+	              ? glyphMetrics.actualBoundingBoxDescent : fontSize * 0.2;
+	            var baseline = (height + ascent - descent) / 2;
+	            context.fillText(glyphs.charAt(glyphIndex), width / 2, baseline);
+	            smallContext.clearRect(0, 0, 32, 48);
+	            smallContext.drawImage(canvas, 0, 0, 32, 48);
+	            var pixels = smallContext.getImageData(0, 0, 32, 48).data;
+	            for (var y = 0; y < 48; y++) {
+	              for (var x = 0; x < 32; x++) {
+	                var pixel = (y * 32 + x) * 4;
+	                if (pixels[pixel + 3] >= 128) {
+	                  var offset = glyphIndex * 192 + y * 4 + (x >> 3);
+	                  bitmap[offset] |= 1 << (7 - (x & 7));
+	                }
+	              }
+	            }
+	          }
+	
+	          var binary = '';
+	          for (var dataIndex = 0; dataIndex < bitmap.length; dataIndex++) {
+	            binary += String.fromCharCode(bitmap[dataIndex]);
+	          }
+	          customFontItem.set(JSON.stringify({
+	            version: 1,
+	            width: 32,
+	            height: 48,
+	            data: btoa(binary)
+	          }));
+	          fontStyleItem.set('2');
+	          status.textContent = file.name + ' is ready. Save settings to send it to the watch.';
+	          if (submit) submit.disabled = false;
+	        }).catch(function(error) {
+	          console.error('Could not load imported font: ' + error);
+	          fail('Could not load this font. Verify that it is a valid TTF or OTF file.');
+	        });
+	      };
+	      reader.readAsDataURL(file);
+	    }
+	
+	    var fontHeading = document.createElement('h2');
+	    fontHeading.textContent = 'Imported Digit Font';
+	    fontSection.className = 'timertime-manager';
+	    fontSection.appendChild(fontHeading);
+	    var fontNote = document.createElement('p');
+	    fontNote.className = 'tt-note';
+	    fontNote.textContent =
+	      'Choose a TTF or OTF file. TimerTime rasterizes only digits 0–9 and the colon on your phone.';
+	    fontSection.appendChild(fontNote);
+	    var fontInput = document.createElement('input');
+	    fontInput.type = 'file';
+	    fontInput.accept = '.ttf,.otf,font/ttf,font/otf';
+	    fontInput.addEventListener('change', function() {
+	      if (fontInput.files && fontInput.files.length > 0) {
+	        rasterizeImportedFont(fontInput.files[0], fontStatus);
+	      }
+	    });
+	    fontSection.appendChild(label('Font file', fontInput));
+	    var fontStatus = document.createElement('p');
+	    fontStatus.className = 'tt-note';
+	    fontStatus.textContent = customFontItem && customFontItem.get()
+	      ? 'An imported font is saved in configuration. Choose Imported TTF/OTF to use it.'
+	      : 'No imported font selected.';
+	    fontSection.appendChild(fontStatus);
 	
 	    function colorOptions(select, selectedHex) {
 	      var channels = ['00', '55', 'AA', 'FF'];
@@ -1085,9 +1322,13 @@
 	      warning.textContent = 'Connect the watch and reopen Settings to manage timers and colors.';
 	      manager.appendChild(warning);
 	    }
-	    var submit = form.querySelector('button[type="submit"],input[type="submit"]');
-	    if (submit) form.insertBefore(manager, submit);
-	    else form.appendChild(manager);
+	    if (submit) {
+	      form.insertBefore(fontSection, submit);
+	      form.insertBefore(manager, submit);
+	    } else {
+	      form.appendChild(fontSection);
+	      form.appendChild(manager);
+	    }
 	
 	    renderTimers();
 	    renderPalette();

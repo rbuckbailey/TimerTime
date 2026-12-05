@@ -49,7 +49,12 @@ The clock can be hard to read. Make its size configurable, and make the default 
 
 Add a configurable option to order the ring array by Complete (%), Time Left, or Full Length, ascending or descending per settings. Default to Percent Complete.
 
+"Real light" LCD option with colors option
+
+Option to import TTF/OTF font glyphs for digits and :
 
 
 
-This code works well. Review the code with an eye for optimization. Consider memory use, processor use, and menu organization.
+
+
+This code works well. Review the code with an eye for optimization. Consider memory use, storage use, processor use, and menu organization.

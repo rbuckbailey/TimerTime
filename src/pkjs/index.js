@@ -57,6 +57,78 @@ function getBooleanSetting(settings, key, defaultValue) {
   return defaultValue ? 1 : 0;
 }
 
+function buildCustomFontChunks(settings) {
+  var encoded = getSettingValue(settings, 'KEY_CUSTOM_FONT_DATA', '');
+  if (!encoded) return [];
+
+  var fontData;
+  try {
+    fontData = JSON.parse(encoded);
+  } catch (error) {
+    console.error('Invalid imported font data: ' + error);
+    return [];
+  }
+  if (!fontData || fontData.version !== 1 || fontData.width !== 32 ||
+      fontData.height !== 48 || typeof fontData.data !== 'string') {
+    console.error('Unsupported imported font data');
+    return [];
+  }
+
+  var bytes = decodeBase64(fontData.data);
+  if (!bytes || bytes.length !== 2112) {
+    console.error('Imported font has an invalid bitmap size');
+    return [];
+  }
+
+  var chunkSize = 220;
+  var chunkCount = Math.ceil(bytes.length / chunkSize);
+  var chunks = [];
+  for (var index = 0; index < chunkCount; index++) {
+    var start = index * chunkSize;
+    var chunk = [index, chunkCount];
+    for (var offset = start; offset < Math.min(start + chunkSize, bytes.length); offset++) {
+      chunk.push(bytes[offset]);
+    }
+    chunks.push(chunk);
+  }
+  return chunks;
+}
+
+function decodeBase64(encoded) {
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return null;
+  var alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  var bytes = [];
+  var buffer = 0;
+  var bits = 0;
+  for (var i = 0; i < encoded.length; i++) {
+    var character = encoded.charAt(i);
+    if (character === '=') break;
+    var value = alphabet.indexOf(character);
+    if (value < 0) return null;
+    buffer = (buffer << 6) | value;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((buffer >> bits) & 255);
+      buffer &= (1 << bits) - 1;
+    }
+  }
+  return bytes;
+}
+
+function sendCustomFontChunks(chunks, index, callback) {
+  if (index >= chunks.length) {
+    callback();
+    return;
+  }
+  Pebble.sendAppMessage({ KEY_CUSTOM_FONT_CHUNK: chunks[index] }, function() {
+    sendCustomFontChunks(chunks, index + 1, callback);
+  }, function(error) {
+    console.error('Failed to send imported font data: ' + JSON.stringify(error));
+    callback();
+  });
+}
+
 function buildManagerMessage(settings) {
   var managerData = getSettingValue(settings, 'KEY_MANAGER_DATA', '');
   var manager;
@@ -120,6 +192,7 @@ function buildManagerMessage(settings) {
 Pebble.addEventListener('webviewclosed', function(e) {
   if (!e || !e.response) return;
   var settings = clay.getSettings(e.response, false);
+  var customFontChunks = buildCustomFontChunks(settings);
   var dict = {
     KEY_FONT_STYLE: getIntegerSetting(settings, 'KEY_FONT_STYLE', 0),
     KEY_RING_ORDER: getIntegerSetting(settings, 'KEY_RING_ORDER', 1),
@@ -148,16 +221,18 @@ Pebble.addEventListener('webviewclosed', function(e) {
     console.error('Timer and palette changes were not saved because watch data could not be synced');
   }
 
-  Pebble.sendAppMessage(dict, function() {
-    console.log('Saved app settings');
-    if (!managerDict) return;
-    Pebble.sendAppMessage(managerDict, function() {
-      console.log('Saved timer and palette settings');
+  sendCustomFontChunks(customFontChunks, 0, function() {
+    Pebble.sendAppMessage(dict, function() {
+      console.log('Saved app settings');
+      if (!managerDict) return;
+      Pebble.sendAppMessage(managerDict, function() {
+        console.log('Saved timer and palette settings');
+      }, function(error) {
+        console.error('Failed to send timer and palette settings: ' + JSON.stringify(error));
+      });
     }, function(error) {
-      console.error('Failed to send timer and palette settings: ' + JSON.stringify(error));
+      console.error('Failed to send app settings to the watch: ' + JSON.stringify(error));
     });
-  }, function(error) {
-    console.error('Failed to send app settings to the watch: ' + JSON.stringify(error));
   });
 });
 

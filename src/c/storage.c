@@ -157,7 +157,7 @@ void storage_init(AppSettings *settings, SavedTimer *saved, int *saved_count, Ac
     migrate = true;
   }
 
-  if (settings->font_style > FONT_SEGMENTED_LCD) {
+  if (settings->font_style > FONT_IMPORTED) {
     settings->font_style = FONT_DOT_MATRIX;
     migrate = true;
   }

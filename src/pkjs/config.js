@@ -17,7 +17,8 @@ module.exports = [
         "defaultValue": "0",
         "options": [
           { "label": "Dot-Matrix (9-dot tall)", "value": "0" },
-          { "label": "Segmented LCD", "value": "1" }
+          { "label": "Segmented LCD", "value": "1" },
+          { "label": "Imported TTF/OTF", "value": "2" }
         ]
       },
       {
@@ -221,6 +222,15 @@ module.exports = [
         "step": 5
       }
     ]
+  },
+  {
+    "type": "input",
+    "messageKey": "KEY_CUSTOM_FONT_DATA",
+    "label": "Imported digit font data",
+    "defaultValue": "",
+    "attributes": {
+      "type": "hidden"
+    }
   },
   {
     "type": "input",

@@ -5,6 +5,12 @@
 #define MAX_ACTIVE_TIMERS 8
 #define PALETTE_SIZE 64
 #define DEFAULT_PALETTE_COUNT 8
+#define CUSTOM_FONT_GLYPH_WIDTH 32
+#define CUSTOM_FONT_GLYPH_HEIGHT 48
+#define CUSTOM_FONT_GLYPH_COUNT 11
+#define CUSTOM_FONT_DATA_BYTES (CUSTOM_FONT_GLYPH_COUNT * CUSTOM_FONT_GLYPH_WIDTH * CUSTOM_FONT_GLYPH_HEIGHT / 8)
+#define CUSTOM_FONT_CHUNK_DATA_BYTES 220
+#define CUSTOM_FONT_CHUNK_COUNT ((CUSTOM_FONT_DATA_BYTES + CUSTOM_FONT_CHUNK_DATA_BYTES - 1) / CUSTOM_FONT_CHUNK_DATA_BYTES)
 
 #if defined(PBL_ROUND)
 #define TIMER_RING_BAND_PX 48
@@ -29,6 +35,8 @@
 #define PERSIST_KEY_RING_SORT_METRIC 15
 #define PERSIST_KEY_LCD_REAL_LIGHT 16
 #define PERSIST_KEY_PRIMARY_TINT 17
+#define PERSIST_KEY_CUSTOM_FONT_CHUNK_BASE 18
+#define PERSIST_KEY_CUSTOM_FONT_VALID 28
 
 #define RING_BORDER_WIDTH_MIN 1
 #define RING_BORDER_WIDTH_MAX 5
@@ -53,7 +61,8 @@ typedef enum {
 
 typedef enum {
   FONT_DOT_MATRIX = 0,
-  FONT_SEGMENTED_LCD = 1
+  FONT_SEGMENTED_LCD = 1,
+  FONT_IMPORTED = 2
 } DigitFontStyle;
 
 typedef enum {
@@ -176,6 +185,8 @@ void timeline_send_pin_action(uint8_t action, uint32_t timer_id, time_t target_t
 // Digit & Icon Rendering
 GSize render_time_digits_size(uint32_t seconds, GSize max_size);
 void render_time_digits(GContext *ctx, uint32_t seconds, GRect box, DigitFontStyle style, GColor color, bool real_light);
+void render_digits_set_custom_font(const uint8_t *glyph_data, size_t length);
+bool render_digits_has_custom_font(void);
 void render_edit_pencil_icon(GContext *ctx, GPoint center, GColor color);
 void render_edge_clock(GContext *ctx, GRect bounds, EdgeClockPos pos, ClockFormat format, DigitFontStyle style, uint8_t size_percent, uint8_t border_width, ClockAlign alignment, const RingMaskState *ring_mask, bool real_light);
 

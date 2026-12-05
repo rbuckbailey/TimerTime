@@ -5,6 +5,9 @@ static Window *s_main_window;
 static Layer *s_canvas_layer;
 
 static AppSettings s_settings;
+static uint8_t s_custom_font_rx[CUSTOM_FONT_DATA_BYTES];
+static uint8_t s_custom_font_rx_next_chunk = 0;
+static bool s_custom_font_rx_active = false;
 static ClockFormat s_clock_format = CLOCK_FORMAT_SYSTEM;
 static uint8_t s_clock_size = CLOCK_SIZE_DEFAULT;
 static ClockAlign s_clock_align = CLOCK_ALIGN_CENTER;
@@ -1440,7 +1443,81 @@ static void apply_manager_settings(DictionaryIterator *iter) {
   sync_select_rotation();
 }
 
+static void reset_custom_font_transfer(void) {
+  s_custom_font_rx_active = false;
+  s_custom_font_rx_next_chunk = 0;
+}
+
+static void receive_custom_font_chunk(Tuple *tuple) {
+  if (tuple->type != TUPLE_BYTE_ARRAY || tuple->length < 3) {
+    APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected malformed imported font chunk");
+    reset_custom_font_transfer();
+    return;
+  }
+
+  const uint8_t *chunk = tuple->value->data;
+  uint8_t index = chunk[0];
+  uint8_t count = chunk[1];
+  if (count != CUSTOM_FONT_CHUNK_COUNT || index >= count) {
+    APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected imported font chunk index");
+    reset_custom_font_transfer();
+    return;
+  }
+  if (index == 0) {
+    s_custom_font_rx_active = true;
+    s_custom_font_rx_next_chunk = 0;
+  }
+  if (!s_custom_font_rx_active || index != s_custom_font_rx_next_chunk) {
+    APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected out-of-order imported font chunk");
+    reset_custom_font_transfer();
+    return;
+  }
+
+  size_t offset = (size_t)index * CUSTOM_FONT_CHUNK_DATA_BYTES;
+  size_t expected = CUSTOM_FONT_DATA_BYTES - offset;
+  if (expected > CUSTOM_FONT_CHUNK_DATA_BYTES) expected = CUSTOM_FONT_CHUNK_DATA_BYTES;
+  if (tuple->length != expected + 2) {
+    APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected imported font chunk size");
+    reset_custom_font_transfer();
+    return;
+  }
+  memcpy(s_custom_font_rx + offset, chunk + 2, expected);
+  s_custom_font_rx_next_chunk++;
+
+  if (s_custom_font_rx_next_chunk == CUSTOM_FONT_CHUNK_COUNT) {
+    reset_custom_font_transfer();
+    persist_delete(PERSIST_KEY_CUSTOM_FONT_VALID);
+    for (uint8_t chunk_index = 0; chunk_index < CUSTOM_FONT_CHUNK_COUNT; chunk_index++) {
+      size_t chunk_offset = (size_t)chunk_index * CUSTOM_FONT_CHUNK_DATA_BYTES;
+      size_t chunk_size = sizeof(s_custom_font_rx) - chunk_offset;
+      if (chunk_size > CUSTOM_FONT_CHUNK_DATA_BYTES) {
+        chunk_size = CUSTOM_FONT_CHUNK_DATA_BYTES;
+      }
+      int bytes = persist_write_data(PERSIST_KEY_CUSTOM_FONT_CHUNK_BASE + chunk_index,
+                                     s_custom_font_rx + chunk_offset, chunk_size);
+      if (bytes != (int)chunk_size) {
+        APP_LOG(APP_LOG_LEVEL_ERROR, "Could not persist imported font chunk %d: %d",
+                (int)chunk_index, bytes);
+        return;
+      }
+    }
+    status_t status = persist_write_int(PERSIST_KEY_CUSTOM_FONT_VALID, 1);
+    if (status != S_SUCCESS) {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Could not mark imported font as saved: %d", (int)status);
+      return;
+    }
+    render_digits_set_custom_font(s_custom_font_rx, sizeof(s_custom_font_rx));
+    if (s_canvas_layer) layer_mark_dirty(s_canvas_layer);
+  }
+}
+
 static void inbox_received_callback(DictionaryIterator *iter, void *context) {
+  Tuple *t_custom_font_chunk = dict_find(iter, MESSAGE_KEY_KEY_CUSTOM_FONT_CHUNK);
+  if (t_custom_font_chunk) {
+    receive_custom_font_chunk(t_custom_font_chunk);
+    return;
+  }
+
   if (dict_find(iter, MESSAGE_KEY_KEY_REQUEST_MANAGER)) {
     send_manager_snapshot();
     return;
@@ -1449,7 +1526,9 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
   Tuple *t_font = dict_find(iter, MESSAGE_KEY_KEY_FONT_STYLE);
   if (t_font) {
     int32_t style = t_font->value->int32;
-    if (style >= FONT_DOT_MATRIX && style <= FONT_SEGMENTED_LCD) {
+    if (style == FONT_IMPORTED && !render_digits_has_custom_font()) {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected imported font selection without glyph data");
+    } else if (style >= FONT_DOT_MATRIX && style <= FONT_IMPORTED) {
       s_settings.font_style = (uint8_t)style;
     } else {
       APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid font style: %ld", (long)style);
@@ -1659,6 +1738,30 @@ static void window_unload(Window *window) {
 
 static void init(void) {
   storage_init(&s_settings, s_saved, &s_saved_count, s_active, &s_active_count);
+  if (persist_exists(PERSIST_KEY_CUSTOM_FONT_VALID) &&
+      persist_read_int(PERSIST_KEY_CUSTOM_FONT_VALID) == 1) {
+    bool valid_font = true;
+    for (uint8_t chunk_index = 0; chunk_index < CUSTOM_FONT_CHUNK_COUNT; chunk_index++) {
+      size_t chunk_offset = (size_t)chunk_index * CUSTOM_FONT_CHUNK_DATA_BYTES;
+      size_t chunk_size = sizeof(s_custom_font_rx) - chunk_offset;
+      if (chunk_size > CUSTOM_FONT_CHUNK_DATA_BYTES) {
+        chunk_size = CUSTOM_FONT_CHUNK_DATA_BYTES;
+      }
+      int bytes = persist_read_data(PERSIST_KEY_CUSTOM_FONT_CHUNK_BASE + chunk_index,
+                                   s_custom_font_rx + chunk_offset, chunk_size);
+      if (bytes != (int)chunk_size) {
+        APP_LOG(APP_LOG_LEVEL_ERROR, "Invalid persisted imported font chunk %d: %d",
+                (int)chunk_index, bytes);
+        valid_font = false;
+        break;
+      }
+    }
+    if (valid_font) {
+      render_digits_set_custom_font(s_custom_font_rx, sizeof(s_custom_font_rx));
+    } else {
+      persist_delete(PERSIST_KEY_CUSTOM_FONT_VALID);
+    }
+  }
   if (persist_exists(PERSIST_KEY_CLOCK_FORMAT)) {
     int format = persist_read_int(PERSIST_KEY_CLOCK_FORMAT);
     if (format >= CLOCK_FORMAT_SYSTEM && format <= CLOCK_FORMAT_24H) {
