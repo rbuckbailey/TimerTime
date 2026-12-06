@@ -20,7 +20,7 @@ typedef struct {
   uint8_t color_idx;
 } LegacyActiveTimer;
 
-static const uint8_t s_default_palette_colors[DEFAULT_PALETTE_COUNT] = {
+static const uint8_t s_default_palette_colors[] = {
   0xf8, // Goldenrod #FFAA00
   0xd8, // Pickle #55AA00 (quantized from #658828)
   0xc6, // Teal #005555
@@ -30,6 +30,19 @@ static const uint8_t s_default_palette_colors[DEFAULT_PALETTE_COUNT] = {
   0xf4, // Tangerine #FF5500
   0xd7  // Cobalt #5555FF
 };
+static const uint8_t s_default_palette_order[DEFAULT_PALETTE_COUNT] = {
+  0, 1, 2, 4, 5, 6, 7
+};
+
+static void set_default_palette(AppSettings *settings) {
+  settings->palette_count = DEFAULT_PALETTE_COUNT;
+  memset(settings->palette_order, 0, sizeof(settings->palette_order));
+  memset(settings->palette_colors, 0, sizeof(settings->palette_colors));
+  memcpy(settings->palette_order, s_default_palette_order,
+         sizeof(s_default_palette_order));
+  memcpy(settings->palette_colors, s_default_palette_colors,
+         sizeof(s_default_palette_colors));
+}
 
 static uint8_t migrate_legacy_color(uint8_t idx) {
   if (idx == 5) return 0;
@@ -46,11 +59,11 @@ GColor palette_get_color(const AppSettings *settings, uint8_t idx) {
 }
 
 const char *palette_get_name(uint8_t idx) {
-  static const char *names[DEFAULT_PALETTE_COUNT] = {
+  static const char *names[] = {
     "Goldenrod", "Pickle", "Teal", "Burnt Orange",
     "Burgundy", "Avocado", "Tangerine", "Cobalt"
   };
-  return idx < DEFAULT_PALETTE_COUNT ? names[idx] : "Custom";
+  return idx < sizeof(names) / sizeof(names[0]) ? names[idx] : "Custom";
 }
 
 uint8_t palette_cycle_next(const AppSettings *settings, uint8_t idx) {
@@ -117,13 +130,7 @@ void storage_init(AppSettings *settings, SavedTimer *saved, int *saved_count, Ac
   settings->ring_dir = RING_DIR_CW;
   settings->clock_pos = CLOCK_POS_TOP;
   settings->pin_threshold_min = 30;
-  settings->palette_count = DEFAULT_PALETTE_COUNT;
-  memset(settings->palette_order, 0, sizeof(settings->palette_order));
-  memset(settings->palette_colors, 0, sizeof(settings->palette_colors));
-  for (uint8_t i = 0; i < DEFAULT_PALETTE_COUNT; i++) {
-    settings->palette_order[i] = i;
-    settings->palette_colors[i] = s_default_palette_colors[i];
-  }
+  set_default_palette(settings);
 
   bool migrate = false;
   if (persist_exists(PERSIST_KEY_SETTINGS)) {
@@ -139,8 +146,8 @@ void storage_init(AppSettings *settings, SavedTimer *saved, int *saved_count, Ac
       settings->ring_dir = legacy.ring_dir;
       settings->clock_pos = legacy.clock_pos;
       settings->pin_threshold_min = legacy.pin_threshold_min;
-      settings->palette_count = DEFAULT_PALETTE_COUNT;
-      for (uint8_t i = 0; i < 8; i++) {
+      settings->palette_count = sizeof(legacy.palette_order);
+      for (uint8_t i = 0; i < sizeof(legacy.palette_order); i++) {
         uint8_t color = legacy.palette_order[i];
         settings->palette_order[i] = color == 5 ? 7 : migrate_legacy_color(color);
       }
@@ -149,11 +156,7 @@ void storage_init(AppSettings *settings, SavedTimer *saved, int *saved_count, Ac
   }
 
   if (!palette_settings_valid(settings)) {
-    settings->palette_count = DEFAULT_PALETTE_COUNT;
-    for (uint8_t i = 0; i < DEFAULT_PALETTE_COUNT; i++) {
-      settings->palette_order[i] = i;
-      settings->palette_colors[i] = s_default_palette_colors[i];
-    }
+    set_default_palette(settings);
     migrate = true;
   }
 
@@ -188,7 +191,7 @@ void storage_init(AppSettings *settings, SavedTimer *saved, int *saved_count, Ac
     insert_sorted_preset(saved, saved_count, 60, 0);    // 1m
     insert_sorted_preset(saved, saved_count, 180, 1);   // 3m
     insert_sorted_preset(saved, saved_count, 300, 2);   // 5m
-    insert_sorted_preset(saved, saved_count, 600, 3);   // 10m
+    insert_sorted_preset(saved, saved_count, 600, 4);   // 10m
   }
 
   *active_count = 0;

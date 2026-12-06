@@ -8,6 +8,29 @@ module.exports = [
     "items": [
       {
         "type": "heading",
+        "defaultValue": "Touch Controls"
+      },
+      {
+        "type": "toggle",
+        "messageKey": "KEY_TOUCH_PAUSE_TAP",
+        "label": "Pause/Resume Timer by Tapping",
+        "description": "On touch watches, tap a timer to feature it, then tap it again to pause or resume. Off by default.",
+        "defaultValue": false
+      },
+      {
+        "type": "toggle",
+        "messageKey": "KEY_TOUCH_SINGLE_TAP_DISMISS",
+        "label": "Dismiss Alarm with One Tap",
+        "description": "By default, the center of the alarm requires a double-tap to dismiss.",
+        "defaultValue": false
+      }
+    ]
+  },
+  {
+    "type": "section",
+    "items": [
+      {
+        "type": "heading",
         "defaultValue": "Display & Typography"
       },
       {

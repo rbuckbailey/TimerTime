@@ -55,7 +55,9 @@
       "KEY_CUSTOM_FONT_HASH": 226,
       "KEY_CLOCK_BOLD": 227,
       "KEY_CLOCK_TONE": 228,
-      "KEY_IMPORTED_FONT_SIZE": 229
+      "KEY_IMPORTED_FONT_SIZE": 229,
+      "KEY_TOUCH_PAUSE_TAP": 230,
+      "KEY_TOUCH_SINGLE_TAP_DISMISS": 231
     },
     "resources": {
 "media": [

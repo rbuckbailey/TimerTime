@@ -237,7 +237,10 @@ Pebble.addEventListener('webviewclosed', function(e) {
     KEY_CLOCK_BOLD: getBooleanSetting(settings, 'KEY_CLOCK_BOLD', true),
     KEY_CLOCK_TONE: getIntegerSetting(settings, 'KEY_CLOCK_TONE', 0),
     KEY_IMPORTED_FONT_SIZE: customFont.sizePercent,
-    KEY_PRIMARY_TINT: getIntegerSetting(settings, 'KEY_PRIMARY_TINT', 0)
+    KEY_PRIMARY_TINT: getIntegerSetting(settings, 'KEY_PRIMARY_TINT', 0),
+    KEY_TOUCH_PAUSE_TAP: getBooleanSetting(settings, 'KEY_TOUCH_PAUSE_TAP', false),
+    KEY_TOUCH_SINGLE_TAP_DISMISS: getBooleanSetting(
+      settings, 'KEY_TOUCH_SINGLE_TAP_DISMISS', false)
   };
   var managerDict = null;
 
@@ -422,13 +425,12 @@ function defaultManagerData() {
       { seconds: 60, color: 0 },
       { seconds: 180, color: 1 },
       { seconds: 300, color: 2 },
-      { seconds: 600, color: 3 }
+      { seconds: 600, color: 4 }
     ],
     palette: [
       { id: 0, name: 'Goldenrod', hex: '#FFAA00' },
       { id: 1, name: 'Pickle', hex: '#658828' },
       { id: 2, name: 'Teal', hex: '#005555' },
-      { id: 3, name: 'Burnt Orange', hex: '#AA5500' },
       { id: 4, name: 'Burgundy', hex: '#AA5555' },
       { id: 5, name: 'Avocado', hex: '#AAAA55' },
       { id: 6, name: 'Tangerine', hex: '#FF5500' },

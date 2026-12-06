@@ -333,7 +333,10 @@
 	    KEY_CLOCK_BOLD: getBooleanSetting(settings, 'KEY_CLOCK_BOLD', true),
 	    KEY_CLOCK_TONE: getIntegerSetting(settings, 'KEY_CLOCK_TONE', 0),
 	    KEY_IMPORTED_FONT_SIZE: customFont.sizePercent,
-	    KEY_PRIMARY_TINT: getIntegerSetting(settings, 'KEY_PRIMARY_TINT', 0)
+	    KEY_PRIMARY_TINT: getIntegerSetting(settings, 'KEY_PRIMARY_TINT', 0),
+	    KEY_TOUCH_PAUSE_TAP: getBooleanSetting(settings, 'KEY_TOUCH_PAUSE_TAP', false),
+	    KEY_TOUCH_SINGLE_TAP_DISMISS: getBooleanSetting(
+	      settings, 'KEY_TOUCH_SINGLE_TAP_DISMISS', false)
 	  };
 	  var managerDict = null;
 	
@@ -518,13 +521,12 @@
 	      { seconds: 60, color: 0 },
 	      { seconds: 180, color: 1 },
 	      { seconds: 300, color: 2 },
-	      { seconds: 600, color: 3 }
+	      { seconds: 600, color: 4 }
 	    ],
 	    palette: [
 	      { id: 0, name: 'Goldenrod', hex: '#FFAA00' },
 	      { id: 1, name: 'Pickle', hex: '#658828' },
 	      { id: 2, name: 'Teal', hex: '#005555' },
-	      { id: 3, name: 'Burnt Orange', hex: '#AA5500' },
 	      { id: 4, name: 'Burgundy', hex: '#AA5555' },
 	      { id: 5, name: 'Avocado', hex: '#AAAA55' },
 	      { id: 6, name: 'Tangerine', hex: '#FF5500' },
@@ -605,7 +607,7 @@
 /* 5 */
 /***/ (function(module, exports) {
 
-	module.exports = {"KEY_ALARM_FLASH":218,"KEY_ALARM_VIBRATION":213,"KEY_CLOCK_ALIGN":220,"KEY_CLOCK_BOLD":227,"KEY_CLOCK_FORMAT":211,"KEY_CLOCK_POS":103,"KEY_CLOCK_SIZE":219,"KEY_CLOCK_TONE":228,"KEY_CUSTOM_FONT_CHUNK":225,"KEY_CUSTOM_FONT_DATA":224,"KEY_CUSTOM_FONT_HASH":226,"KEY_FONT_STYLE":100,"KEY_IMPORTED_FONT_SIZE":229,"KEY_LCD_REAL_LIGHT":222,"KEY_MANAGER_DATA":209,"KEY_PALETTE_COLORS":206,"KEY_PALETTE_COUNT":207,"KEY_PALETTE_ORDER":105,"KEY_PIN_ACTION":200,"KEY_PIN_ID":201,"KEY_PIN_THRESHOLD":104,"KEY_PIN_TIMESTAMP":202,"KEY_PIN_TITLE":203,"KEY_PRESET_DATA":208,"KEY_PRIMARY_TINT":223,"KEY_REQUEST_MANAGER":210,"KEY_RING_BORDER_WIDTH":217,"KEY_RING_DIR":102,"KEY_RING_DITHER":215,"KEY_RING_DITHER_PERCENT":216,"KEY_RING_ORDER":212,"KEY_RING_SORT_METRIC":221,"KEY_RING_START":101,"KEY_SNOOZE_MINUTES":214}
+	module.exports = {"KEY_ALARM_FLASH":218,"KEY_ALARM_VIBRATION":213,"KEY_CLOCK_ALIGN":220,"KEY_CLOCK_BOLD":227,"KEY_CLOCK_FORMAT":211,"KEY_CLOCK_POS":103,"KEY_CLOCK_SIZE":219,"KEY_CLOCK_TONE":228,"KEY_CUSTOM_FONT_CHUNK":225,"KEY_CUSTOM_FONT_DATA":224,"KEY_CUSTOM_FONT_HASH":226,"KEY_FONT_STYLE":100,"KEY_IMPORTED_FONT_SIZE":229,"KEY_LCD_REAL_LIGHT":222,"KEY_MANAGER_DATA":209,"KEY_PALETTE_COLORS":206,"KEY_PALETTE_COUNT":207,"KEY_PALETTE_ORDER":105,"KEY_PIN_ACTION":200,"KEY_PIN_ID":201,"KEY_PIN_THRESHOLD":104,"KEY_PIN_TIMESTAMP":202,"KEY_PIN_TITLE":203,"KEY_PRESET_DATA":208,"KEY_PRIMARY_TINT":223,"KEY_REQUEST_MANAGER":210,"KEY_RING_BORDER_WIDTH":217,"KEY_RING_DIR":102,"KEY_RING_DITHER":215,"KEY_RING_DITHER_PERCENT":216,"KEY_RING_ORDER":212,"KEY_RING_SORT_METRIC":221,"KEY_RING_START":101,"KEY_SNOOZE_MINUTES":214,"KEY_TOUCH_PAUSE_TAP":230,"KEY_TOUCH_SINGLE_TAP_DISMISS":231}
 
 /***/ }),
 /* 6 */
@@ -615,6 +617,29 @@
 	  {
 	    "type": "heading",
 	    "defaultValue": "TimerTime Settings"
+	  },
+	  {
+	    "type": "section",
+	    "items": [
+	      {
+	        "type": "heading",
+	        "defaultValue": "Touch Controls"
+	      },
+	      {
+	        "type": "toggle",
+	        "messageKey": "KEY_TOUCH_PAUSE_TAP",
+	        "label": "Pause/Resume Timer by Tapping",
+	        "description": "On touch watches, tap a timer to feature it, then tap it again to pause or resume. Off by default.",
+	        "defaultValue": false
+	      },
+	      {
+	        "type": "toggle",
+	        "messageKey": "KEY_TOUCH_SINGLE_TAP_DISMISS",
+	        "label": "Dismiss Alarm with One Tap",
+	        "description": "By default, the center of the alarm requires a double-tap to dismiss.",
+	        "defaultValue": false
+	      }
+	    ]
 	  },
 	  {
 	    "type": "section",
@@ -897,13 +922,12 @@
 	        { seconds: 60, color: 0 },
 	        { seconds: 180, color: 1 },
 	        { seconds: 300, color: 2 },
-	        { seconds: 600, color: 3 }
+	        { seconds: 600, color: 4 }
 	      ],
 	      palette: [
 	        { id: 0, name: 'Goldenrod', hex: '#FFAA00' },
 	        { id: 1, name: 'Pickle', hex: '#658828' },
 	        { id: 2, name: 'Teal', hex: '#005555' },
-	        { id: 3, name: 'Burnt Orange', hex: '#AA5500' },
 	        { id: 4, name: 'Burgundy', hex: '#AA5555' },
 	        { id: 5, name: 'Avocado', hex: '#AAAA55' },
 	        { id: 6, name: 'Tangerine', hex: '#FF5500' },

@@ -17,13 +17,12 @@ module.exports = function configurePage() {
         { seconds: 60, color: 0 },
         { seconds: 180, color: 1 },
         { seconds: 300, color: 2 },
-        { seconds: 600, color: 3 }
+        { seconds: 600, color: 4 }
       ],
       palette: [
         { id: 0, name: 'Goldenrod', hex: '#FFAA00' },
         { id: 1, name: 'Pickle', hex: '#658828' },
         { id: 2, name: 'Teal', hex: '#005555' },
-        { id: 3, name: 'Burnt Orange', hex: '#AA5500' },
         { id: 4, name: 'Burgundy', hex: '#AA5555' },
         { id: 5, name: 'Avocado', hex: '#AAAA55' },
         { id: 6, name: 'Tangerine', hex: '#FF5500' },
