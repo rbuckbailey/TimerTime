@@ -2,7 +2,17 @@
 #include <math.h>
 
 static Window *s_main_window;
+static Layer *s_background_layer;
 static Layer *s_canvas_layer;
+
+static void mark_canvas_dirty(void) {
+  if (s_background_layer) layer_mark_dirty(s_background_layer);
+  if (s_canvas_layer) layer_mark_dirty(s_canvas_layer);
+}
+
+static void mark_animation_frame_dirty(void) {
+  if (s_canvas_layer) layer_mark_dirty(s_canvas_layer);
+}
 
 static AppSettings s_settings;
 static uint8_t s_custom_font_rx[CUSTOM_FONT_DATA_BYTES];
@@ -11,7 +21,10 @@ static bool s_custom_font_rx_active = false;
 static ClockFormat s_clock_format = CLOCK_FORMAT_SYSTEM;
 static uint8_t s_clock_size = CLOCK_SIZE_DEFAULT;
 static ClockAlign s_clock_align = CLOCK_ALIGN_CENTER;
+static ClockTone s_clock_tone = CLOCK_TONE_BRIGHT;
 static bool s_lcd_real_light = false;
+static uint8_t s_imported_font_size_percent = 100;
+static bool s_clock_bold = true;
 static PrimaryTint s_primary_tint = PRIMARY_TINT_WHITE;
 static RingOrder s_ring_order = RING_ORDER_DESCENDING;
 static RingSortMetric s_ring_sort_metric = RING_SORT_PERCENT_COMPLETE;
@@ -77,7 +90,7 @@ static void alarm_flash_timeout(void *context) {
   (void)context;
   s_alarm_flash_timer = NULL;
   s_alarm_flash_active = false;
-  if (s_canvas_layer) layer_mark_dirty(s_canvas_layer);
+  mark_canvas_dirty();
 }
 
 static void start_alarm_flash(void) {
@@ -90,7 +103,7 @@ static void start_alarm_flash(void) {
     s_alarm_flash_active = false;
     APP_LOG(APP_LOG_LEVEL_ERROR, "Could not schedule alarm ring flash");
   }
-  if (s_canvas_layer) layer_mark_dirty(s_canvas_layer);
+  mark_canvas_dirty();
 }
 
 static uint32_t get_remaining_sec(const ActiveTimer *t, time_t now) {
@@ -128,18 +141,18 @@ static void select_animation_tick(void *context) {
     s_select_rotation = (float)s_select_index;
     s_select_rotation_target = s_select_rotation;
     s_select_rotation_velocity = 0.0f;
-    if (s_canvas_layer) layer_mark_dirty(s_canvas_layer);
+    mark_animation_frame_dirty();
     return;
   }
 
-  if (s_canvas_layer) layer_mark_dirty(s_canvas_layer);
+  mark_animation_frame_dirty();
   s_select_animation_timer = app_timer_register(SELECT_ROTATION_INTERVAL_MS,
                                                  select_animation_tick, NULL);
   if (!s_select_animation_timer) {
     APP_LOG(APP_LOG_LEVEL_ERROR, "Could not continue timer selection animation");
     s_select_rotation = s_select_rotation_target;
     s_select_rotation_velocity = 0.0f;
-    if (s_canvas_layer) layer_mark_dirty(s_canvas_layer);
+    mark_animation_frame_dirty();
   }
 }
 
@@ -150,7 +163,7 @@ static void start_select_animation(void) {
   if (!s_select_animation_timer) {
     APP_LOG(APP_LOG_LEVEL_ERROR, "Could not start timer selection animation");
     sync_select_rotation();
-    if (s_canvas_layer) layer_mark_dirty(s_canvas_layer);
+    mark_canvas_dirty();
   }
 }
 
@@ -189,7 +202,7 @@ static void start_alarm(const ActiveTimer *timer, time_t now) {
   s_alarm_started_at = now;
   s_alarm_ringing = true;
   play_alarm_vibration();
-  if (s_canvas_layer) layer_mark_dirty(s_canvas_layer);
+  mark_canvas_dirty();
 }
 
 static void get_active_timer_order(time_t now, int *order) {
@@ -372,7 +385,7 @@ static void start_timer_instance(uint32_t duration_sec, uint8_t color_idx, bool 
 
   storage_save_all(&s_settings, s_saved, s_saved_count, s_active, s_active_count);
   storage_schedule_next_wakeup(s_active, s_active_count);
-  layer_mark_dirty(s_canvas_layer);
+  mark_canvas_dirty();
 }
 
 static void save_and_run_creator_timer(void) {
@@ -382,7 +395,7 @@ static void save_and_run_creator_timer(void) {
     s_prompt_save_or_once = false;
     s_show_zero_warning = true;
     vibes_short_pulse();
-    layer_mark_dirty(s_canvas_layer);
+    mark_canvas_dirty();
     return;
   }
   add_or_update_saved_preset(total_sec, s_edit_color_idx);
@@ -395,7 +408,7 @@ static void stop_alarm(void) {
   s_alarm_ringing = false;
   s_alarm_timer_valid = false;
   vibes_cancel();
-  layer_mark_dirty(s_canvas_layer);
+  mark_canvas_dirty();
 }
 
 static void repeat_alarm_timer(void) {
@@ -476,7 +489,7 @@ static void open_creator_new(void) {
   s_show_zero_warning = false;
   s_prompt_save_or_once = false;
   s_screen = SCREEN_CREATOR;
-  layer_mark_dirty(s_canvas_layer);
+  mark_canvas_dirty();
 }
 
 static void open_creator_edit_saved(int saved_idx) {
@@ -493,7 +506,7 @@ static void open_creator_edit_saved(int saved_idx) {
   s_show_zero_warning = false;
   s_prompt_save_or_once = false;
   s_screen = SCREEN_CREATOR;
-  layer_mark_dirty(s_canvas_layer);
+  mark_canvas_dirty();
 }
 
 static void open_creator_edit_active(int active_idx) {
@@ -510,7 +523,7 @@ static void open_creator_edit_active(int active_idx) {
   s_show_zero_warning = false;
   s_prompt_save_or_once = false;
   s_screen = SCREEN_CREATOR;
-  layer_mark_dirty(s_canvas_layer);
+  mark_canvas_dirty();
 }
 
 // --- Drawing Helpers ---
@@ -537,12 +550,15 @@ static void format_short_label(uint32_t sec, char *buf, size_t len) {
 typedef struct {
   char text[16];
   GSize size;
+  GSize pieces[16];
   GColor color;
   int half_diagonal;
 } SelectLabel;
 
 typedef struct {
   bool valid;
+  bool imported_font;
+  bool all_labels_fit;
   int safe_radius;
   int total_items;
   int selected;
@@ -585,12 +601,39 @@ static bool select_labels_fit(const SelectLabel *labels, int total_items, int ra
   return true;
 }
 
-static void measure_select_labels(SelectLabel *labels, int total_items, GFont font) {
+static GSize measure_select_label(SelectLabel *label, GFont font, bool imported_font) {
   GRect measure_box = GRect(0, 0, 300, 64);
+  GSize digit_size = graphics_text_layout_get_content_size(
+    "0", font, measure_box, GTextOverflowModeFill, GTextAlignmentCenter);
+  int width = 0;
+  int height = 0;
+  int characters = 0;
+  for (int i = 0; label->text[i]; i++) {
+    char character[2] = { label->text[i], '\0' };
+    GSize piece_size;
+    if (imported_font &&
+        ((label->text[i] >= '0' && label->text[i] <= '9') || label->text[i] == ':')) {
+      piece_size.h = digit_size.h;
+      piece_size.w = piece_size.h * CUSTOM_FONT_GLYPH_WIDTH /
+        CUSTOM_FONT_GLYPH_HEIGHT;
+      if (piece_size.w < 1) piece_size.w = 1;
+    } else {
+      piece_size = graphics_text_layout_get_content_size(
+        character, font, measure_box, GTextOverflowModeFill, GTextAlignmentCenter);
+    }
+    label->pieces[i] = piece_size;
+    width += piece_size.w;
+    if (characters > 0) width++;
+    if (piece_size.h > height) height = piece_size.h;
+    characters++;
+  }
+  return GSize(width + 2, height + 2);
+}
+
+static void measure_select_labels(SelectLabel *labels, int total_items, GFont font,
+                                  bool imported_font) {
   for (int i = 0; i < total_items; i++) {
-    GSize text_size = graphics_text_layout_get_content_size(
-      labels[i].text, font, measure_box, GTextOverflowModeFill, GTextAlignmentCenter);
-    labels[i].size = GSize(text_size.w + 2, text_size.h + 2);
+    labels[i].size = measure_select_label(&labels[i], font, imported_font);
     labels[i].half_diagonal = select_label_half_diagonal(labels[i].size);
   }
 }
@@ -612,7 +655,8 @@ static bool select_label_overlaps(const SelectLabel *labels, const bool *visible
 }
 
 static GFont choose_select_label_font(SelectLabel *labels, int total_items, int safe_radius,
-                                      int selected, int *ring_radius, bool *visible) {
+                                      int *ring_radius, bool *all_labels_fit,
+                                      bool imported_font) {
   static const char *font_keys[] = {
     FONT_KEY_GOTHIC_28_BOLD,
     FONT_KEY_GOTHIC_24_BOLD,
@@ -622,30 +666,90 @@ static GFont choose_select_label_font(SelectLabel *labels, int total_items, int 
   GFont font = NULL;
   for (int candidate = 0; candidate < (int)(sizeof(font_keys) / sizeof(font_keys[0])); candidate++) {
     font = fonts_get_system_font(font_keys[candidate]);
-    measure_select_labels(labels, total_items, font);
+    measure_select_labels(labels, total_items, font, imported_font);
     int radius = select_max_ring_radius(labels, total_items, safe_radius);
     if (select_labels_fit(labels, total_items, radius)) {
       *ring_radius = radius;
-      for (int i = 0; i < total_items; i++) visible[i] = true;
+      *all_labels_fit = true;
       return font;
     }
   }
 
   *ring_radius = select_max_ring_radius(labels, total_items, safe_radius);
+  *all_labels_fit = false;
+  return font;
+}
+
+static void choose_select_label_visibility(int total_items, int selected, int ring_radius,
+                                           bool all_labels_fit, bool *visible,
+                                           const SelectLabel *labels) {
+  for (int i = 0; i < total_items; i++) {
+    visible[i] = all_labels_fit;
+  }
+  if (all_labels_fit) return;
+
   for (int i = 0; i < total_items; i++) visible[i] = false;
   visible[selected] = true;
   for (int distance = 1; distance < total_items; distance++) {
     int before = (selected - distance + total_items) % total_items;
     int after = (selected + distance) % total_items;
-    if (!select_label_overlaps(labels, visible, total_items, *ring_radius, before)) {
+    if (!select_label_overlaps(labels, visible, total_items, ring_radius, before)) {
       visible[before] = true;
     }
     if (after != before &&
-        !select_label_overlaps(labels, visible, total_items, *ring_radius, after)) {
+        !select_label_overlaps(labels, visible, total_items, ring_radius, after)) {
       visible[after] = true;
     }
   }
-  return font;
+}
+
+static void draw_select_label(GContext *ctx, const SelectLabel *label, GFont font,
+                              GRect box, GColor color, bool imported_font,
+                              bool real_light) {
+  bool has_imported_digit = false;
+  if (imported_font) {
+    for (int i = 0; label->text[i]; i++) {
+      if (label->text[i] >= '0' && label->text[i] <= '9') {
+        has_imported_digit = true;
+        break;
+      }
+    }
+  }
+  if (!has_imported_digit) {
+    graphics_context_set_text_color(ctx, color);
+    graphics_draw_text(ctx, label->text, font, box,
+                       GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+    return;
+  }
+
+  int content_width = label->size.w - 2;
+  int cursor_x = box.origin.x + (box.size.w - content_width) / 2;
+  int center_y = box.origin.y + box.size.h / 2;
+  graphics_context_set_text_color(ctx, color);
+
+  for (int i = 0; label->text[i]; i++) {
+    char character[2] = { label->text[i], '\0' };
+    GSize piece_size = label->pieces[i];
+    if (label->text[i] >= '0' && label->text[i] <= '9') {
+      int glyph_h = piece_size.h;
+      int glyph_w = piece_size.w;
+      GRect glyph_box = GRect(cursor_x, center_y - glyph_h / 2, glyph_w, glyph_h);
+      render_imported_glyph(ctx, label->text[i] - '0', glyph_box, color, real_light);
+      cursor_x += glyph_w + 1;
+    } else if (imported_font && label->text[i] == ':') {
+      int glyph_h = piece_size.h;
+      int glyph_w = piece_size.w;
+      GRect glyph_box = GRect(cursor_x, center_y - glyph_h / 2, glyph_w, glyph_h);
+      render_imported_glyph(ctx, 10, glyph_box, color, real_light);
+      cursor_x += glyph_w + 1;
+    } else {
+      GRect piece_box = GRect(cursor_x, center_y - piece_size.h / 2,
+                              piece_size.w, piece_size.h);
+      graphics_draw_text(ctx, character, font, piece_box,
+                         GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+      cursor_x += piece_size.w + 1;
+    }
+  }
 }
 
 static void draw_select_screen(GContext *ctx, GRect bounds) {
@@ -655,9 +759,12 @@ static void draw_select_screen(GContext *ctx, GRect bounds) {
     ? inner_bounds.size.w : inner_bounds.size.h;
   int safe_radius = min_dimension / 2;
   int total_items = s_saved_count + 1;
+  bool imported_font = s_settings.font_style == FONT_IMPORTED &&
+    render_digits_has_custom_font();
   SelectLayoutCache *layout = &s_select_layout;
   bool layout_changed = !layout->valid || layout->safe_radius != safe_radius ||
-    layout->total_items != total_items || layout->selected != s_select_index;
+    layout->total_items != total_items ||
+    layout->imported_font != imported_font;
   if (!layout_changed) {
     for (int i = 0; i < s_saved_count; i++) {
       if (layout->durations[i] != s_saved[i].duration_sec) {
@@ -671,6 +778,7 @@ static void draw_select_screen(GContext *ctx, GRect bounds) {
     layout->safe_radius = safe_radius;
     layout->total_items = total_items;
     layout->selected = s_select_index;
+    layout->imported_font = imported_font;
     for (int i = 0; i < total_items; i++) {
       if (i == 0) {
         snprintf(layout->labels[i].text, sizeof(layout->labels[i].text), "+");
@@ -682,9 +790,15 @@ static void draw_select_screen(GContext *ctx, GRect bounds) {
       }
     }
     layout->font = choose_select_label_font(layout->labels, total_items, safe_radius,
-                                             s_select_index, &layout->ring_radius,
-                                             layout->visible);
+                                             &layout->ring_radius,
+                                             &layout->all_labels_fit, imported_font);
     layout->valid = true;
+  }
+  if (layout_changed || layout->selected != s_select_index) {
+    choose_select_label_visibility(total_items, s_select_index, layout->ring_radius,
+                                   layout->all_labels_fit, layout->visible,
+                                   layout->labels);
+    layout->selected = s_select_index;
   }
 
   for (int i = 0; i < total_items; i++) {
@@ -703,12 +817,6 @@ static void draw_select_screen(GContext *ctx, GRect bounds) {
   int ring_radius = layout->ring_radius;
   GFont font_item = layout->font;
   GFont font_popup = fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD);
-  int max_label_half_diagonal = 0;
-  for (int i = 0; i < total_items; i++) {
-    if (labels[i].half_diagonal > max_label_half_diagonal) {
-      max_label_half_diagonal = labels[i].half_diagonal;
-    }
-  }
 
   for (int i = 0; i < total_items; i++) {
     if (!visible[i]) continue;
@@ -724,9 +832,9 @@ static void draw_select_screen(GContext *ctx, GRect bounds) {
     GRect text_box = GRect(ix - labels[i].size.w / 2, iy - labels[i].size.h / 2,
                            labels[i].size.w, labels[i].size.h);
 
-    graphics_context_set_text_color(ctx, i == s_select_index ? GColorWhite : labels[i].color);
-    graphics_draw_text(ctx, labels[i].text, font_item, text_box,
-                       GTextOverflowModeFill, GTextAlignmentCenter, NULL);
+    draw_select_label(ctx, &labels[i], font_item, text_box,
+                      i == s_select_index ? GColorWhite : labels[i].color,
+                      imported_font, s_lcd_real_light);
   }
 
   if (s_select_action_menu_open && s_select_index > 0) {
@@ -746,13 +854,6 @@ static void draw_select_screen(GContext *ctx, GRect bounds) {
     graphics_draw_text(ctx, "DELETE v", font_popup,
                        GRect(center.x - menu_text_width / 2, center.y + 1,
                              menu_text_width, 18),
-                       GTextOverflowModeFill, GTextAlignmentCenter, NULL);
-  } else if (ring_radius - max_label_half_diagonal >= 14) {
-    GFont font_sub = fonts_get_system_font(FONT_KEY_GOTHIC_14);
-    graphics_context_set_text_color(ctx, GColorLightGray);
-    graphics_draw_text(ctx, s_select_index == 0 ? "SELECT: NEW" : "SELECT: START",
-                       font_sub, GRect(inner_bounds.origin.x + 2, center.y - 9,
-                                       inner_bounds.size.w - 4, 18),
                        GTextOverflowModeFill, GTextAlignmentCenter, NULL);
   }
 }
@@ -838,9 +939,12 @@ static void draw_creator_screen(GContext *ctx, GRect bounds) {
 
 #if defined(PBL_ROUND)
 static GRect fit_running_box_to_circle(uint32_t seconds, GRect box,
-                                      GPoint center, int radius) {
+                                      GPoint center, int radius, int hour_digits) {
   for (int width = box.size.w; width > 0; width--) {
-    GSize digits = render_time_digits_size(seconds, GSize(width, box.size.h));
+    GSize digits = hour_digits < 0
+      ? render_time_digits_size(seconds, GSize(width, box.size.h))
+      : render_time_digits_aligned_size(seconds, GSize(width, box.size.h),
+                                        (uint8_t)hour_digits);
     if (digits.w < 1 || digits.h < 1) continue;
 
     int glyph_top = box.origin.y + (box.size.h - digits.h) / 2;
@@ -913,7 +1017,7 @@ static void draw_running_screen(GContext *ctx, GRect bounds, time_t now) {
     GRect main_box = GRect(center.x - circle_radius,
                            center.y - circle_radius / 2,
                            circle_radius * 2, circle_radius);
-    main_box = fit_running_box_to_circle(feat_rem, main_box, center, circle_radius);
+    main_box = fit_running_box_to_circle(feat_rem, main_box, center, circle_radius, -1);
 #else
     GRect main_box = content;
 #endif
@@ -931,7 +1035,8 @@ static void draw_running_screen(GContext *ctx, GRect bounds, time_t now) {
     GRect featured_box = GRect(content.origin.x, content.origin.y,
                                content.size.w, featured_height);
 #if defined(PBL_ROUND)
-    featured_box = fit_running_box_to_circle(feat_rem, featured_box, center, circle_radius);
+    featured_box = fit_running_box_to_circle(feat_rem, featured_box, center,
+                                             circle_radius, -1);
 #endif
     if (featured_box.size.w > 0) {
       render_time_digits(ctx, feat_rem, featured_box,
@@ -948,6 +1053,39 @@ static void draw_running_screen(GContext *ctx, GRect bounds, time_t now) {
     int secondary_height = usable_height - featured_height;
     int secondary_row_height = secondary_height / secondary_count;
     int taller_rows = secondary_height % secondary_count;
+    uint32_t max_secondary_hours = 0;
+    for (int i = 0; i < s_active_count; i++) {
+      int idx = order[i];
+      if (idx == featured_idx) continue;
+      uint32_t hours = s_active[idx].total_sec / 3600;
+      if (hours > max_secondary_hours) max_secondary_hours = hours;
+    }
+    int hour_digits = 0;
+    while (max_secondary_hours > 0) {
+      hour_digits++;
+      max_secondary_hours /= 10;
+    }
+    int common_secondary_width = secondary_width;
+#if defined(PBL_ROUND)
+    int probe_y = row_y;
+    int probe_row = 0;
+    for (int i = 0; i < s_active_count; i++) {
+      int idx = order[i];
+      if (idx == featured_idx) continue;
+
+      int row_height = secondary_row_height + (probe_row < taller_rows ? 1 : 0);
+      if (row_height < 1) break;
+      GRect probe = GRect(secondary_x, probe_y, secondary_width, secondary_row_height);
+      GRect fitted = fit_running_box_to_circle(
+        get_remaining_sec(&s_active[idx], now), probe, center, circle_radius,
+        hour_digits);
+      if (fitted.size.w > 0 && fitted.size.w < common_secondary_width) {
+        common_secondary_width = fitted.size.w;
+      }
+      probe_y += row_height + row_gap;
+      probe_row++;
+    }
+#endif
     for (int i = 0; i < s_active_count; i++) {
       int idx = order[i];
       if (idx == featured_idx) continue;
@@ -959,14 +1097,23 @@ static void draw_running_screen(GContext *ctx, GRect bounds, time_t now) {
       uint32_t remaining = get_remaining_sec(timer, now);
       GColor color = timer->is_paused ? GColorDarkGray :
         palette_get_color(&s_settings, timer->color_idx);
-      GRect row = GRect(secondary_x, row_y, secondary_width, row_height);
+      GRect row = GRect(secondary_x, row_y, common_secondary_width,
+                        secondary_row_height);
 #if defined(PBL_ROUND)
-      row = fit_running_box_to_circle(remaining, row, center, circle_radius);
+      GRect fitted = fit_running_box_to_circle(remaining, row, center,
+                                               circle_radius, hour_digits);
+      if (fitted.size.w == 0) {
+        row_y += row_height + row_gap;
+        secondary_row++;
+        continue;
+      }
+      row.origin.x = center.x - common_secondary_width / 2;
 #endif
       if (row.size.w > 0) {
-        render_time_digits(ctx, remaining, row,
-                           (DigitFontStyle)s_settings.font_style, color,
-                           s_lcd_real_light && !timer->is_paused);
+        render_time_digits_aligned(ctx, remaining, row,
+                                   (DigitFontStyle)s_settings.font_style, color,
+                                   s_lcd_real_light && !timer->is_paused,
+                                   (uint8_t)hour_digits);
       }
       row_y += row_height + row_gap;
       secondary_row++;
@@ -989,8 +1136,7 @@ static void draw_running_screen(GContext *ctx, GRect bounds, time_t now) {
   }
 }
 
-static void canvas_update_proc(Layer *layer, GContext *ctx) {
-  GRect bounds = layer_get_bounds(layer);
+static void draw_canvas_background(GContext *ctx, GRect bounds) {
   graphics_context_set_fill_color(ctx, GColorBlack);
   graphics_fill_rect(ctx, bounds, 0, GCornerNone);
 
@@ -1048,21 +1194,25 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
     }
   }
 
+  RingMaskState ring_mask;
   render_active_rings(ctx, bounds, render_active, render_active_count, ring_settings,
                       s_ring_order, s_ring_sort_metric,
                       s_ring_dither_style, s_ring_dither_percent, s_ring_border_width, now,
-                      preview_sec, s_edit_color_idx, has_preview_ring);
+                      preview_sec, s_edit_color_idx, has_preview_ring, &ring_mask);
 
-  RingMaskState ring_mask;
-  render_rings_prepare_mask(bounds, render_active, render_active_count, ring_settings,
-                            s_ring_order, s_ring_sort_metric,
-                            s_ring_dither_style, s_ring_dither_percent, s_ring_border_width, now,
-                            preview_sec, s_edit_color_idx, has_preview_ring,
-                            &ring_mask);
   render_edge_clock(ctx, bounds, (EdgeClockPos)s_settings.clock_pos, s_clock_format,
                     (DigitFontStyle)s_settings.font_style, s_clock_size,
                     s_ring_border_width, s_clock_align, &ring_mask,
-                    s_lcd_real_light);
+                    s_lcd_real_light, s_clock_bold, s_clock_tone);
+}
+
+static void background_update_proc(Layer *layer, GContext *ctx) {
+  draw_canvas_background(ctx, layer_get_bounds(layer));
+}
+
+static void canvas_update_proc(Layer *layer, GContext *ctx) {
+  GRect bounds = layer_get_bounds(layer);
+  time_t now = time(NULL);
 
   if (s_alarm_ringing) {
     GPoint center = grect_center_point(&bounds);
@@ -1145,7 +1295,7 @@ static void up_click_handler(ClickRecognizerRef recognizer, void *context) {
       move_featured_timer(-1, time(NULL));
     }
   }
-  layer_mark_dirty(s_canvas_layer);
+  mark_canvas_dirty();
 }
 
 static void down_click_handler(ClickRecognizerRef recognizer, void *context) {
@@ -1164,7 +1314,7 @@ static void down_click_handler(ClickRecognizerRef recognizer, void *context) {
     if (s_select_action_menu_open && s_select_index > 0) {
       s_select_suppress_repeats = true;
       delete_saved_preset(s_select_index - 1);
-      layer_mark_dirty(s_canvas_layer);
+      mark_canvas_dirty();
       return;
     }
     move_select_selection(1);
@@ -1192,7 +1342,7 @@ static void down_click_handler(ClickRecognizerRef recognizer, void *context) {
       move_featured_timer(1, time(NULL));
     }
   }
-  layer_mark_dirty(s_canvas_layer);
+  mark_canvas_dirty();
 }
 
 static void select_click_handler(ClickRecognizerRef recognizer, void *context) {
@@ -1201,7 +1351,7 @@ static void select_click_handler(ClickRecognizerRef recognizer, void *context) {
   if (s_screen == SCREEN_SELECT) {
     if (s_select_action_menu_open) {
       s_select_action_menu_open = false;
-      layer_mark_dirty(s_canvas_layer);
+      mark_canvas_dirty();
       return;
     } else if (s_select_index == 0) {
       open_creator_new();
@@ -1227,7 +1377,7 @@ static void select_click_handler(ClickRecognizerRef recognizer, void *context) {
       } else if (s_editing_saved_idx >= 0 && s_editing_saved_idx < s_saved_count) {
         save_edited_saved_preset(s_editing_saved_idx, total_sec, s_edit_color_idx);
         s_prompt_save_or_once = false;
-        layer_mark_dirty(s_canvas_layer);
+        mark_canvas_dirty();
         return;
       } else if (s_editing_active_idx >= 0 || duration_exists_in_saved(total_sec)) {
         start_timer_instance(total_sec, s_edit_color_idx, false);
@@ -1266,7 +1416,7 @@ static void select_click_handler(ClickRecognizerRef recognizer, void *context) {
       storage_schedule_next_wakeup(s_active, s_active_count);
     }
   }
-  layer_mark_dirty(s_canvas_layer);
+  mark_canvas_dirty();
 }
 
 static void select_long_click_handler(ClickRecognizerRef recognizer, void *context) {
@@ -1277,17 +1427,17 @@ static void select_long_click_handler(ClickRecognizerRef recognizer, void *conte
     s_edit_color_idx = palette_cycle_next(&s_settings, s_edit_color_idx);
     s_color_flash_ticks = 3;
     vibes_short_pulse();
-    layer_mark_dirty(s_canvas_layer);
+    mark_canvas_dirty();
   } else if (s_screen == SCREEN_SELECT && s_select_index > 0) {
     stop_select_animation(true);
     s_select_action_menu_open = true;
     vibes_short_pulse();
-    layer_mark_dirty(s_canvas_layer);
+    mark_canvas_dirty();
   } else if (s_screen == SCREEN_RUNNING && s_active_count > 0) {
     // Long-press SELECT opens the action menu for running or paused timers.
     s_timer_action_menu_open = true;
     vibes_short_pulse();
-    layer_mark_dirty(s_canvas_layer);
+    mark_canvas_dirty();
   }
 }
 
@@ -1310,7 +1460,7 @@ static void back_click_handler(ClickRecognizerRef recognizer, void *context) {
         ((s_active_count > 0) ? SCREEN_RUNNING : SCREEN_SELECT);
       if (s_screen == SCREEN_SELECT) sync_select_rotation();
     }
-    layer_mark_dirty(s_canvas_layer);
+    mark_canvas_dirty();
   } else if (s_screen == SCREEN_RUNNING) {
     if (s_timer_action_menu_open) {
       s_timer_action_menu_open = false;
@@ -1321,11 +1471,11 @@ static void back_click_handler(ClickRecognizerRef recognizer, void *context) {
       s_select_action_menu_open = false;
       sync_select_rotation();
     }
-    layer_mark_dirty(s_canvas_layer);
+    mark_canvas_dirty();
   } else if (s_screen == SCREEN_SELECT) {
     if (s_select_action_menu_open) {
       s_select_action_menu_open = false;
-      layer_mark_dirty(s_canvas_layer);
+      mark_canvas_dirty();
     } else {
       // Exit app; persistent timestamps + Wakeup keep timers alive
       stop_select_animation(true);
@@ -1375,7 +1525,12 @@ static void tick_handler(struct tm *tick_time, TimeUnits units_changed) {
     }
   }
 
-  layer_mark_dirty(s_canvas_layer);
+  if (s_screen == SCREEN_SELECT && s_select_animation_timer &&
+      !triggered && !s_alarm_ringing) {
+    mark_animation_frame_dirty();
+  } else {
+    mark_canvas_dirty();
+  }
 }
 
 static bool palette_contains(const uint8_t *order, uint8_t count, uint8_t color_idx) {
@@ -1573,7 +1728,7 @@ static void receive_custom_font_chunk(Tuple *tuple) {
       return;
     }
     render_digits_set_custom_font(s_custom_font_rx, sizeof(s_custom_font_rx));
-    if (s_canvas_layer) layer_mark_dirty(s_canvas_layer);
+    mark_canvas_dirty();
   }
 }
 
@@ -1690,6 +1845,40 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
     }
   }
 
+  Tuple *t_imported_font_size = dict_find(iter, MESSAGE_KEY_KEY_IMPORTED_FONT_SIZE);
+  if (t_imported_font_size) {
+    int32_t size_percent = t_imported_font_size->value->int32;
+    if (size_percent >= 80 && size_percent <= 120) {
+      s_imported_font_size_percent = (uint8_t)size_percent;
+      render_digits_set_custom_font_size(s_imported_font_size_percent);
+      persist_write_int(PERSIST_KEY_IMPORTED_FONT_SIZE, size_percent);
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected imported font size: %ld", (long)size_percent);
+    }
+  }
+
+  Tuple *t_clock_bold = dict_find(iter, MESSAGE_KEY_KEY_CLOCK_BOLD);
+  if (t_clock_bold) {
+    int32_t enabled = t_clock_bold->value->int32;
+    if (enabled == 0 || enabled == 1) {
+      s_clock_bold = enabled == 1;
+      persist_write_int(PERSIST_KEY_CLOCK_BOLD, enabled);
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid bold clock setting: %ld", (long)enabled);
+    }
+  }
+
+  Tuple *t_clock_tone = dict_find(iter, MESSAGE_KEY_KEY_CLOCK_TONE);
+  if (t_clock_tone) {
+    int32_t tone = t_clock_tone->value->int32;
+    if (tone >= CLOCK_TONE_BRIGHT && tone <= CLOCK_TONE_DARK) {
+      s_clock_tone = (ClockTone)tone;
+      persist_write_int(PERSIST_KEY_CLOCK_TONE, tone);
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid clock tone: %ld", (long)tone);
+    }
+  }
+
   Tuple *t_primary_tint = dict_find(iter, MESSAGE_KEY_KEY_PRIMARY_TINT);
   if (t_primary_tint) {
     int32_t tint = t_primary_tint->value->int32;
@@ -1802,6 +1991,9 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
     dict_find(iter, MESSAGE_KEY_KEY_SNOOZE_MINUTES) ||
     dict_find(iter, MESSAGE_KEY_KEY_ALARM_FLASH) ||
     dict_find(iter, MESSAGE_KEY_KEY_LCD_REAL_LIGHT) ||
+    dict_find(iter, MESSAGE_KEY_KEY_IMPORTED_FONT_SIZE) ||
+    dict_find(iter, MESSAGE_KEY_KEY_CLOCK_BOLD) ||
+    dict_find(iter, MESSAGE_KEY_KEY_CLOCK_TONE) ||
     dict_find(iter, MESSAGE_KEY_KEY_PRIMARY_TINT);
   bool manager_applied = apply_manager_settings(iter);
   if (manager_applied) {
@@ -1809,18 +2001,37 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
   } else if (settings_payload) {
     storage_save_settings(&s_settings);
   }
-  layer_mark_dirty(s_canvas_layer);
+  mark_canvas_dirty();
 }
 
 static void window_load(Window *window) {
   Layer *root = window_get_root_layer(window);
-  s_canvas_layer = layer_create(layer_get_bounds(root));
+  GRect bounds = layer_get_bounds(root);
+  s_background_layer = layer_create(bounds);
+  s_canvas_layer = layer_create(bounds);
+  if (!s_background_layer || !s_canvas_layer) {
+    APP_LOG(APP_LOG_LEVEL_ERROR, "Could not create timer display layers");
+    if (s_background_layer) {
+      layer_destroy(s_background_layer);
+      s_background_layer = NULL;
+    }
+    if (s_canvas_layer) {
+      layer_destroy(s_canvas_layer);
+      s_canvas_layer = NULL;
+    }
+    return;
+  }
+  layer_set_update_proc(s_background_layer, background_update_proc);
   layer_set_update_proc(s_canvas_layer, canvas_update_proc);
+  layer_add_child(root, s_background_layer);
   layer_add_child(root, s_canvas_layer);
 }
 
 static void window_unload(Window *window) {
-  layer_destroy(s_canvas_layer);
+  if (s_background_layer) layer_destroy(s_background_layer);
+  if (s_canvas_layer) layer_destroy(s_canvas_layer);
+  s_background_layer = NULL;
+  s_canvas_layer = NULL;
 }
 
 static void init(void) {
@@ -1871,6 +2082,25 @@ static void init(void) {
     int enabled = persist_read_int(PERSIST_KEY_LCD_REAL_LIGHT);
     if (enabled == 0 || enabled == 1) {
       s_lcd_real_light = enabled == 1;
+    }
+  }
+  if (persist_exists(PERSIST_KEY_IMPORTED_FONT_SIZE)) {
+    int size_percent = persist_read_int(PERSIST_KEY_IMPORTED_FONT_SIZE);
+    if (size_percent >= 80 && size_percent <= 120) {
+      s_imported_font_size_percent = (uint8_t)size_percent;
+      render_digits_set_custom_font_size(s_imported_font_size_percent);
+    }
+  }
+  if (persist_exists(PERSIST_KEY_CLOCK_BOLD)) {
+    int enabled = persist_read_int(PERSIST_KEY_CLOCK_BOLD);
+    if (enabled == 0 || enabled == 1) {
+      s_clock_bold = enabled == 1;
+    }
+  }
+  if (persist_exists(PERSIST_KEY_CLOCK_TONE)) {
+    int tone = persist_read_int(PERSIST_KEY_CLOCK_TONE);
+    if (tone >= CLOCK_TONE_BRIGHT && tone <= CLOCK_TONE_DARK) {
+      s_clock_tone = (ClockTone)tone;
     }
   }
   if (persist_exists(PERSIST_KEY_PRIMARY_TINT)) {

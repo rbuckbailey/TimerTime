@@ -61,25 +61,34 @@ function getBooleanSetting(settings, key, defaultValue) {
 
 function buildCustomFontChunks(settings) {
   var encoded = getSettingValue(settings, 'KEY_CUSTOM_FONT_DATA', '');
-  if (!encoded) return { chunks: [], hash: 0 };
+  if (!encoded) return { chunks: [], hash: 0, sizePercent: 100 };
 
   var fontData;
   try {
     fontData = JSON.parse(encoded);
   } catch (error) {
     console.error('Invalid imported font data: ' + error);
-    return { chunks: [], hash: null };
+    return { chunks: [], hash: null, sizePercent: 100 };
+  }
+  var sizePercent = parseInt(fontData && fontData.sizePercent, 10);
+  if (isNaN(sizePercent)) sizePercent = 100;
+  if (sizePercent < 80 || sizePercent > 120) {
+    console.error('Invalid imported font size adjustment');
+    sizePercent = 100;
+  }
+  if (fontData && !fontData.data) {
+    return { chunks: [], hash: 0, sizePercent: sizePercent };
   }
   if (!fontData || fontData.version !== 1 || fontData.width !== 32 ||
       fontData.height !== 48 || typeof fontData.data !== 'string') {
     console.error('Unsupported imported font data');
-    return { chunks: [], hash: null };
+    return { chunks: [], hash: null, sizePercent: sizePercent };
   }
 
   var bytes = decodeBase64(fontData.data);
   if (!bytes || bytes.length !== 2112) {
     console.error('Imported font has an invalid bitmap size');
-    return { chunks: [], hash: null };
+    return { chunks: [], hash: null, sizePercent: sizePercent };
   }
 
   var hash = 2166136261;
@@ -100,7 +109,7 @@ function buildCustomFontChunks(settings) {
     }
     chunks.push(chunk);
   }
-  return { chunks: chunks, hash: hash };
+  return { chunks: chunks, hash: hash, sizePercent: sizePercent };
 }
 
 function decodeBase64(encoded) {
@@ -225,6 +234,9 @@ Pebble.addEventListener('webviewclosed', function(e) {
     KEY_SNOOZE_MINUTES: getIntegerSetting(settings, 'KEY_SNOOZE_MINUTES', 1),
     KEY_ALARM_FLASH: getBooleanSetting(settings, 'KEY_ALARM_FLASH', true),
     KEY_LCD_REAL_LIGHT: getBooleanSetting(settings, 'KEY_LCD_REAL_LIGHT', false),
+    KEY_CLOCK_BOLD: getBooleanSetting(settings, 'KEY_CLOCK_BOLD', true),
+    KEY_CLOCK_TONE: getIntegerSetting(settings, 'KEY_CLOCK_TONE', 0),
+    KEY_IMPORTED_FONT_SIZE: customFont.sizePercent,
     KEY_PRIMARY_TINT: getIntegerSetting(settings, 'KEY_PRIMARY_TINT', 0)
   };
   var managerDict = null;

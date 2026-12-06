@@ -23,6 +23,7 @@ static const uint8_t LCD_DIGITS[10] = {
 
 static uint8_t s_custom_font_data[CUSTOM_FONT_DATA_BYTES];
 static bool s_custom_font_loaded = false;
+static uint8_t s_custom_font_size_percent = 100;
 
 void render_digits_set_custom_font(const uint8_t *glyph_data, size_t length) {
   if (!glyph_data || length != sizeof(s_custom_font_data)) {
@@ -31,6 +32,12 @@ void render_digits_set_custom_font(const uint8_t *glyph_data, size_t length) {
   }
   memcpy(s_custom_font_data, glyph_data, sizeof(s_custom_font_data));
   s_custom_font_loaded = true;
+}
+
+void render_digits_set_custom_font_size(uint8_t size_percent) {
+  if (size_percent < 80) size_percent = 80;
+  if (size_percent > 120) size_percent = 120;
+  s_custom_font_size_percent = size_percent;
 }
 
 bool render_digits_has_custom_font(void) {
@@ -54,9 +61,9 @@ uint32_t render_digits_custom_font_hash(void) {
 }
 
 static GColor get_clock_pixel_color(const RingMaskState *ring_mask, GPoint point, GColor fallback) {
-  if (!ring_mask) return fallback;
-  return render_rings_color_at_point(ring_mask, point).argb == GColorBlack.argb ?
-    GColorWhite : GColorBlack;
+  (void)ring_mask;
+  (void)point;
+  return fallback;
 }
 
 static void draw_clock_rect(GContext *ctx, GRect rect, GColor fallback,
@@ -78,28 +85,26 @@ static void draw_clock_rect(GContext *ctx, GRect rect, GColor fallback,
   }
 }
 
-static GColor dim_lcd_color(GColor color) {
-  return GColorFromRGB((color.r * 85) / 2,
-                       (color.g * 85) / 2,
-                       (color.b * 85) / 2);
+static GColor dim_lcd_color(GColor color, bool real_light) {
+  int divisor = real_light ? 4 : 2;
+  return GColorFromRGB((color.r * 85) / divisor,
+                       (color.g * 85) / divisor,
+                       (color.b * 85) / divisor);
 }
 
 static GColor get_lcd_pixel_color(const RingMaskState *ring_mask, GPoint point,
                                   GColor color, bool unlit, bool real_light,
                                   bool core) {
+  (void)ring_mask;
+  (void)point;
   if (!ring_mask) {
     if (core) return GColorWhite;
-    if (unlit) return dim_lcd_color(color);
+    if (unlit) return dim_lcd_color(color, real_light);
     return real_light && color.argb == GColorWhite.argb ? GColorLightGray : color;
   }
-  GColor background = render_rings_color_at_point(ring_mask, point);
-  GColor contrast = background.argb == GColorBlack.argb ? GColorWhite : GColorBlack;
-  if (core) return contrast;
-  if (unlit) return dim_lcd_color(contrast);
-  if (real_light) {
-    return background.argb == GColorBlack.argb ? GColorLightGray : GColorDarkGray;
-  }
-  return contrast;
+  if (core) return color;
+  if (unlit) return dim_lcd_color(color, real_light);
+  return real_light && color.argb == GColorWhite.argb ? GColorLightGray : color;
 }
 
 static void draw_lcd_segment(GContext *ctx, GRect rect, bool horizontal,
@@ -169,9 +174,10 @@ static void draw_lcd_segment(GContext *ctx, GRect rect, bool horizontal,
     } else {
       for (int px = first_x; px <= last_x; px++) {
         GPoint point = GPoint(px, row);
-        graphics_context_set_fill_color(
-          ctx, get_lcd_pixel_color(ring_mask, point, color, unlit,
-                                   real_light, core));
+        GColor background = render_rings_color_at_point(ring_mask, point);
+        if (unlit && background.argb != GColorBlack.argb) continue;
+        graphics_context_set_fill_color(ctx,
+          get_lcd_pixel_color(ring_mask, point, color, unlit, real_light, core));
         graphics_fill_rect(ctx, GRect(px, row, 1, 1), 0, GCornerNone);
       }
     }
@@ -215,17 +221,19 @@ static void draw_dot_layer(GContext *ctx, int center_x, int center_y, int dot_si
 }
 
 static void draw_dot_glyph(GContext *ctx, int glyph_idx, GRect cell, GColor color,
-                           const RingMaskState *ring_mask, bool real_light) {
+                           const RingMaskState *ring_mask, bool real_light, int weight) {
   int dot_size = cell.size.w / 5;
   int row_dot_size = cell.size.h / 9;
   if (dot_size > row_dot_size) dot_size = row_dot_size;
   if (dot_size < 1) return;
+  int base_dot_size = dot_size;
   int pitch_x = (cell.size.w - dot_size) / 4;
   int pitch_y = (cell.size.h - dot_size) / 8;
-  if (pitch_x < dot_size) pitch_x = dot_size;
-  if (pitch_y < dot_size) pitch_y = dot_size;
-  int grid_w = dot_size + 4 * pitch_x;
-  int grid_h = dot_size + 8 * pitch_y;
+  if (pitch_x < 1) pitch_x = 1;
+  if (pitch_y < 1) pitch_y = 1;
+  dot_size += weight;
+  int grid_w = base_dot_size + 4 * pitch_x;
+  int grid_h = base_dot_size + 8 * pitch_y;
   int start_x = cell.origin.x + (cell.size.w - grid_w) / 2;
   int start_y = cell.origin.y + (cell.size.h - grid_h) / 2;
   int radius = dot_size > 2 ? (dot_size - 1) / 2 : 0;
@@ -234,10 +242,8 @@ static void draw_dot_glyph(GContext *ctx, int glyph_idx, GRect cell, GColor colo
     uint8_t row = DOT_DIGITS[glyph_idx][r];
     for (int c = 0; c < 5; c++) {
       if (row & (1 << (4 - c))) {
-        int px = start_x + c * pitch_x;
-        int py = start_y + r * pitch_y;
-        int center_x = px + (dot_size - 1) / 2;
-        int center_y = py + (dot_size - 1) / 2;
+        int center_x = start_x + c * pitch_x + (base_dot_size - 1) / 2;
+        int center_y = start_y + r * pitch_y + (base_dot_size - 1) / 2;
         if (real_light) {
           draw_dot_layer(ctx, center_x, center_y, dot_size, color, ring_mask, false);
           draw_dot_layer(ctx, center_x, center_y, dot_size, color, ring_mask, true);
@@ -257,7 +263,10 @@ static void draw_dot_glyph(GContext *ctx, int glyph_idx, GRect cell, GColor colo
           }
         } else {
           graphics_context_set_fill_color(ctx, color);
-          draw_clock_rect(ctx, GRect(px, py, dot_size, dot_size), color, ring_mask, false);
+          draw_clock_rect(ctx,
+            GRect(center_x - (dot_size - 1) / 2,
+                  center_y - (dot_size - 1) / 2, dot_size, dot_size),
+            color, ring_mask, false);
         }
       }
     }
@@ -265,14 +274,18 @@ static void draw_dot_glyph(GContext *ctx, int glyph_idx, GRect cell, GColor colo
 }
 
 static void draw_lcd_glyph(GContext *ctx, int glyph_idx, GRect cell, GColor color,
-                           const RingMaskState *ring_mask, bool real_light) {
+                           const RingMaskState *ring_mask, bool real_light, int weight,
+                           bool lit_only) {
   if (glyph_idx == 10) {
     // Colon
-    int sz = cell.size.w / 3;
-    if (sz < 2) sz = 2;
+    int base_size = cell.size.w / 3;
+    if (base_size < 2) base_size = 2;
+    int sz = base_size + weight;
+    if (sz > cell.size.w / 2) sz = cell.size.w / 2;
+    int x = cell.origin.x + (cell.size.w - sz) / 2;
     GRect dots[2] = {
-      GRect(cell.origin.x + sz, cell.origin.y + cell.size.h / 3 - sz / 2, sz, sz),
-      GRect(cell.origin.x + sz, cell.origin.y + (2 * cell.size.h) / 3 - sz / 2, sz, sz)
+      GRect(x, cell.origin.y + cell.size.h / 3 - sz / 2, sz, sz),
+      GRect(x, cell.origin.y + (2 * cell.size.h) / 3 - sz / 2, sz, sz)
     };
     GColor surface = real_light && color.argb == GColorWhite.argb ?
       GColorLightGray : color;
@@ -288,47 +301,68 @@ static void draw_lcd_glyph(GContext *ctx, int glyph_idx, GRect cell, GColor colo
           core.origin.y++;
           core.size.h -= 2;
         }
-        draw_clock_rect(ctx, core, GColorWhite, ring_mask, false);
+        draw_clock_rect(ctx, core, color, ring_mask, false);
       }
     }
     return;
   }
 
   uint8_t mask = LCD_DIGITS[glyph_idx];
-  int t = cell.size.h / 9;
-  if (t < 2) t = 2;
+  int base_t = cell.size.h / 9;
+  if (base_t < 2) base_t = 2;
   int w = cell.size.w;
   int h = cell.size.h;
   int x = cell.origin.x;
   int y = cell.origin.y;
-  int max_t = (w - 2) / 4;
-  if (max_t < 1) max_t = 1;
-  if (t > max_t) t = max_t;
-  int gap = t / 2;
+  int max_base_t = w / 3;
+  if (max_base_t < 1) max_base_t = 1;
+  if (base_t > max_base_t) base_t = max_base_t;
+  int gap = base_t / 2;
   if (gap < 1) gap = 1;
   int half_h = h / 2;
-  int horizontal_x = x + t + gap;
-  int horizontal_w = w - 2 * (t + gap);
+  int horizontal_x = x + base_t + gap;
+  int horizontal_w = w - 2 * (base_t + gap);
   int middle_y = y + half_h;
-  int upper_y = y + t + gap;
-  int upper_h = middle_y - t / 2 - gap - upper_y;
-  int lower_y = middle_y + t / 2 + gap;
-  int lower_h = y + h - t - gap - lower_y;
+  int upper_y = y + base_t + gap;
+  int upper_h = middle_y - base_t / 2 - gap - upper_y;
+  int lower_y = middle_y + base_t / 2 + gap;
+  int lower_h = y + h - base_t - gap - lower_y;
   GRect segments[7] = {
-    GRect(horizontal_x, y, horizontal_w, t),
-    GRect(x + w - t, upper_y, t, upper_h),
-    GRect(x + w - t, lower_y, t, lower_h),
-    GRect(horizontal_x, y + h - t, horizontal_w, t),
-    GRect(x, lower_y, t, lower_h),
-    GRect(x, upper_y, t, upper_h),
-    GRect(horizontal_x, middle_y - t / 2, horizontal_w, t)
+    GRect(horizontal_x, y, horizontal_w, base_t),
+    GRect(x + w - base_t, upper_y, base_t, upper_h),
+    GRect(x + w - base_t, lower_y, base_t, lower_h),
+    GRect(horizontal_x, y + h - base_t, horizontal_w, base_t),
+    GRect(x, lower_y, base_t, lower_h),
+    GRect(x, upper_y, base_t, upper_h),
+    GRect(horizontal_x, middle_y - base_t / 2, horizontal_w, base_t)
   };
+  // Keep the 1's narrow bars distinct after bolding.
+  if (glyph_idx == 1 && weight > 0) {
+    segments[1].size.h += 2;
+    segments[2].origin.y -= 2;
+    segments[2].size.h += 2;
+  }
+  if (weight > 0) {
+    segments[0].size.h += weight;
+    segments[1].origin.x -= weight;
+    segments[1].size.w += weight;
+    segments[2].origin.x -= weight;
+    segments[2].size.w += weight;
+    segments[3].origin.y -= weight;
+    segments[3].size.h += weight;
+    segments[4].size.w += weight;
+    segments[5].size.w += weight;
+    segments[6].origin.y -= weight / 2;
+    segments[6].size.h += weight;
+  }
   static const bool horizontal[7] = {
     true, false, false, true, false, false, true
   };
 
   for (int i = 0; i < 7; i++) {
     bool unlit = (mask & (1 << i)) == 0;
+    if (lit_only && unlit) continue;
+    if (unlit && real_light && !ring_mask) continue;
     draw_lcd_segment(ctx, segments[i], horizontal[i], color, ring_mask,
                      unlit, real_light, false);
     if (real_light && !unlit) {
@@ -360,9 +394,51 @@ static bool custom_glyph_pixel_is_set(int glyph_idx, int x, int y) {
   return (s_custom_font_data[bit / 8] & (1 << (7 - (bit % 8)))) != 0;
 }
 
+static bool custom_glyph_pixel_is_set_dilated(int glyph_idx, int x, int y,
+                                              int radius) {
+  for (int dy = -radius; dy <= radius; dy++) {
+    for (int dx = -radius; dx <= radius; dx++) {
+      int source_x = x + dx;
+      int source_y = y + dy;
+      if (source_x >= 0 && source_x < CUSTOM_FONT_GLYPH_WIDTH &&
+          source_y >= 0 && source_y < CUSTOM_FONT_GLYPH_HEIGHT &&
+          custom_glyph_pixel_is_set(glyph_idx, source_x, source_y)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+static bool custom_glyph_pixel_is_set_at_size(int glyph_idx, int x, int y,
+                                              int width, int height, int dilation) {
+  int source_x_start = x * CUSTOM_FONT_GLYPH_WIDTH / width;
+  int source_x_end = ((x + 1) * CUSTOM_FONT_GLYPH_WIDTH + width - 1) / width;
+  int source_y_start = y * CUSTOM_FONT_GLYPH_HEIGHT / height;
+  int source_y_end = ((y + 1) * CUSTOM_FONT_GLYPH_HEIGHT + height - 1) / height;
+  if (source_x_end <= source_x_start) source_x_end = source_x_start + 1;
+  if (source_y_end <= source_y_start) source_y_end = source_y_start + 1;
+  if (source_x_end > CUSTOM_FONT_GLYPH_WIDTH) {
+    source_x_end = CUSTOM_FONT_GLYPH_WIDTH;
+  }
+  if (source_y_end > CUSTOM_FONT_GLYPH_HEIGHT) {
+    source_y_end = CUSTOM_FONT_GLYPH_HEIGHT;
+  }
+
+  for (int source_y = source_y_start; source_y < source_y_end; source_y++) {
+    for (int source_x = source_x_start; source_x < source_x_end; source_x++) {
+      bool set = dilation > 0
+        ? custom_glyph_pixel_is_set_dilated(glyph_idx, source_x, source_y, dilation)
+        : custom_glyph_pixel_is_set(glyph_idx, source_x, source_y);
+      if (set) return true;
+    }
+  }
+  return false;
+}
+
 static void draw_custom_glyph_layer(GContext *ctx, int glyph_idx, GRect cell,
                                     GColor color, const RingMaskState *ring_mask,
-                                    bool real_light, bool core) {
+                                    bool real_light, bool core, int dilation) {
   GRect glyph_box = cell;
   if (core) {
     if (glyph_box.size.w > 2) {
@@ -380,6 +456,8 @@ static void draw_custom_glyph_layer(GContext *ctx, int glyph_idx, GRect cell,
   float scale = scale_x < scale_y ? scale_x : scale_y;
   int width = (int)(CUSTOM_FONT_GLYPH_WIDTH * scale);
   int height = (int)(CUSTOM_FONT_GLYPH_HEIGHT * scale);
+  width = width * s_custom_font_size_percent / 100;
+  height = height * s_custom_font_size_percent / 100;
   if (width < 1 || height < 1) return;
   int start_x = glyph_box.origin.x + (glyph_box.size.w - width) / 2;
   int start_y = glyph_box.origin.y + (glyph_box.size.h - height) / 2;
@@ -388,20 +466,28 @@ static void draw_custom_glyph_layer(GContext *ctx, int glyph_idx, GRect cell,
     graphics_context_set_fill_color(
       ctx, get_lcd_pixel_color(NULL, GPoint(0, 0), color, false, real_light, core));
     for (int y = 0; y < height; y++) {
-      int source_y = y * CUSTOM_FONT_GLYPH_HEIGHT / height;
+      int screen_y = start_y + y;
+      if (screen_y < cell.origin.y || screen_y >= cell.origin.y + cell.size.h) continue;
       int run_start = -1;
       for (int x = 0; x <= width; x++) {
         bool set = false;
         if (x < width) {
-          int source_x = x * CUSTOM_FONT_GLYPH_WIDTH / width;
-          set = custom_glyph_pixel_is_set(glyph_idx, source_x, source_y);
+          set = custom_glyph_pixel_is_set_at_size(
+            glyph_idx, x, y, width, height, dilation);
         }
         if (set && run_start < 0) {
           run_start = x;
         } else if (!set && run_start >= 0) {
-          graphics_fill_rect(ctx,
-            GRect(start_x + run_start, start_y + y, x - run_start, 1),
-            0, GCornerNone);
+          int run_x = start_x + run_start;
+          int run_end = start_x + x;
+          if (run_x < cell.origin.x) run_x = cell.origin.x;
+          if (run_end > cell.origin.x + cell.size.w) {
+            run_end = cell.origin.x + cell.size.w;
+          }
+          if (run_end > run_x) {
+            graphics_fill_rect(ctx, GRect(run_x, screen_y, run_end - run_x, 1),
+                               0, GCornerNone);
+          }
           run_start = -1;
         }
       }
@@ -410,11 +496,15 @@ static void draw_custom_glyph_layer(GContext *ctx, int glyph_idx, GRect cell,
   }
 
   for (int y = 0; y < height; y++) {
-    int source_y = y * CUSTOM_FONT_GLYPH_HEIGHT / height;
     for (int x = 0; x < width; x++) {
-      int source_x = x * CUSTOM_FONT_GLYPH_WIDTH / width;
-      if (!custom_glyph_pixel_is_set(glyph_idx, source_x, source_y)) continue;
+      bool set = custom_glyph_pixel_is_set_at_size(
+        glyph_idx, x, y, width, height, dilation);
+      if (!set) continue;
       GPoint point = GPoint(start_x + x, start_y + y);
+      if (point.x < cell.origin.x || point.x >= cell.origin.x + cell.size.w ||
+          point.y < cell.origin.y || point.y >= cell.origin.y + cell.size.h) {
+        continue;
+      }
       graphics_context_set_fill_color(
         ctx, get_lcd_pixel_color(ring_mask, point, color, false, real_light, core));
       graphics_fill_rect(ctx, GRect(point.x, point.y, 1, 1), 0, GCornerNone);
@@ -423,11 +513,23 @@ static void draw_custom_glyph_layer(GContext *ctx, int glyph_idx, GRect cell,
 }
 
 static void draw_custom_glyph(GContext *ctx, int glyph_idx, GRect cell, GColor color,
-                              const RingMaskState *ring_mask, bool real_light) {
-  draw_custom_glyph_layer(ctx, glyph_idx, cell, color, ring_mask, real_light, false);
+                              const RingMaskState *ring_mask, bool real_light,
+                              int dilation) {
+  draw_custom_glyph_layer(ctx, glyph_idx, cell, color, ring_mask, real_light,
+                          false, dilation);
   if (real_light) {
-    draw_custom_glyph_layer(ctx, glyph_idx, cell, GColorWhite, ring_mask, true, true);
+    draw_custom_glyph_layer(ctx, glyph_idx, cell, GColorWhite, ring_mask,
+                            true, true, 0);
   }
+}
+
+void render_imported_glyph(GContext *ctx, int glyph_idx, GRect cell, GColor color,
+                           bool real_light) {
+  if (!s_custom_font_loaded || glyph_idx < 0 ||
+      glyph_idx >= CUSTOM_FONT_GLYPH_COUNT) {
+    return;
+  }
+  draw_custom_glyph(ctx, glyph_idx, cell, color, NULL, real_light, 0);
 }
 
 static void append_number(int *glyphs, int *count, uint32_t value) {
@@ -443,18 +545,53 @@ static void append_number(int *glyphs, int *count, uint32_t value) {
   }
 }
 
+static void append_padded_number(int *glyphs, int *count, uint32_t value, int width) {
+  int digits[10];
+  int digit_count = 0;
+  do {
+    digits[digit_count++] = value % 10;
+    value /= 10;
+  } while (value > 0);
+
+  while (digit_count < width) {
+    glyphs[(*count)++] = 0;
+    width--;
+  }
+  while (digit_count > 0) {
+    glyphs[(*count)++] = digits[--digit_count];
+  }
+}
+
 static void append_two_digits(int *glyphs, int *count, uint32_t value) {
   glyphs[(*count)++] = (value / 10) % 10;
   glyphs[(*count)++] = value % 10;
 }
 
-static int build_time_glyphs(uint32_t seconds, int *glyphs) {
+static int build_time_glyphs(uint32_t seconds, int *glyphs, int fixed_hour_digits) {
   int count = 0;
   uint32_t hrs = seconds / 3600;
   uint32_t mins = (seconds % 3600) / 60;
   uint32_t secs = seconds % 60;
 
-  if (hrs > 0) {
+  if (fixed_hour_digits >= 0) {
+    if (fixed_hour_digits > 0) {
+      append_padded_number(glyphs, &count, hrs, fixed_hour_digits);
+      glyphs[count++] = 10;
+    } else {
+      if (mins < 10) {
+        glyphs[count++] = -1;
+        glyphs[count++] = mins;
+      } else {
+        append_two_digits(glyphs, &count, mins);
+      }
+      glyphs[count++] = 10;
+    }
+    if (fixed_hour_digits > 0) {
+      append_two_digits(glyphs, &count, mins);
+      glyphs[count++] = 10;
+    }
+    append_two_digits(glyphs, &count, secs);
+  } else if (hrs > 0) {
     append_number(glyphs, &count, hrs);
     glyphs[count++] = 10; // :
     append_two_digits(glyphs, &count, mins);
@@ -487,9 +624,9 @@ static bool measure_time_digits(int count, GSize box, int *char_w, int *char_h,
   return true;
 }
 
-GSize render_time_digits_size(uint32_t seconds, GSize max_size) {
+static GSize measure_time_value(uint32_t seconds, GSize max_size, int fixed_hour_digits) {
   int glyphs[16];
-  int count = build_time_glyphs(seconds, glyphs);
+  int count = build_time_glyphs(seconds, glyphs, fixed_hour_digits);
   int char_w, char_h, total_w;
   if (!measure_time_digits(count, max_size, &char_w, &char_h, &total_w)) {
     return GSize(0, 0);
@@ -497,10 +634,20 @@ GSize render_time_digits_size(uint32_t seconds, GSize max_size) {
   return GSize(total_w, char_h);
 }
 
-void render_time_digits(GContext *ctx, uint32_t seconds, GRect box, DigitFontStyle style,
-                        GColor color, bool real_light) {
+GSize render_time_digits_size(uint32_t seconds, GSize max_size) {
+  return measure_time_value(seconds, max_size, -1);
+}
+
+GSize render_time_digits_aligned_size(uint32_t seconds, GSize max_size,
+                                      uint8_t hour_digits) {
+  return measure_time_value(seconds, max_size, hour_digits);
+}
+
+static void render_time_digits_internal(GContext *ctx, uint32_t seconds, GRect box,
+                                        DigitFontStyle style, GColor color,
+                                        bool real_light, int fixed_hour_digits) {
   int glyphs[16];
-  int count = build_time_glyphs(seconds, glyphs);
+  int count = build_time_glyphs(seconds, glyphs, fixed_hour_digits);
   int char_w, char_h, total_w;
   if (!measure_time_digits(count, box.size, &char_w, &char_h, &total_w)) return;
 
@@ -510,14 +657,36 @@ void render_time_digits(GContext *ctx, uint32_t seconds, GRect box, DigitFontSty
 
   for (int i = 0; i < count; i++) {
     GRect cell = GRect(start_x + i * (char_w + gap), start_y, char_w, char_h);
+    if (glyphs[i] < 0) {
+      if (real_light && style == FONT_SEGMENTED_LCD) {
+        graphics_context_set_fill_color(ctx, GColorBlack);
+        graphics_fill_rect(ctx, cell, 0, GCornerNone);
+      }
+      continue;
+    }
     if (style == FONT_IMPORTED && s_custom_font_loaded) {
-      draw_custom_glyph(ctx, glyphs[i], cell, color, NULL, real_light);
+      draw_custom_glyph(ctx, glyphs[i], cell, color, NULL, real_light, 0);
     } else if (style == FONT_DOT_MATRIX || style == FONT_IMPORTED) {
-      draw_dot_glyph(ctx, glyphs[i], cell, color, NULL, real_light);
+      draw_dot_glyph(ctx, glyphs[i], cell, color, NULL, real_light, 0);
     } else {
-      draw_lcd_glyph(ctx, glyphs[i], cell, color, NULL, real_light);
+      if (real_light) {
+        graphics_context_set_fill_color(ctx, GColorBlack);
+        graphics_fill_rect(ctx, cell, 0, GCornerNone);
+      }
+      draw_lcd_glyph(ctx, glyphs[i], cell, color, NULL, real_light, 0, false);
     }
   }
+}
+
+void render_time_digits(GContext *ctx, uint32_t seconds, GRect box, DigitFontStyle style,
+                        GColor color, bool real_light) {
+  render_time_digits_internal(ctx, seconds, box, style, color, real_light, -1);
+}
+
+void render_time_digits_aligned(GContext *ctx, uint32_t seconds, GRect box,
+                                DigitFontStyle style, GColor color, bool real_light,
+                                uint8_t hour_digits) {
+  render_time_digits_internal(ctx, seconds, box, style, color, real_light, hour_digits);
 }
 
 void render_edit_pencil_icon(GContext *ctx, GPoint center, GColor color) {
@@ -545,27 +714,35 @@ void render_edit_pencil_icon(GContext *ctx, GPoint center, GColor color) {
   }
 }
 
-#if defined(PBL_ROUND)
-// Include the end glyphs' radial projection so they stay inside the ring band.
-static int clock_glyph_radial_extent(int count, int cell_w, int cell_h, int gap, int radius) {
-  int pitch = cell_w + gap;
-  int32_t step_angle = (int32_t)(TRIG_MAX_ANGLE * pitch /
-                                 (6.2831853f * radius));
-  int32_t outer_offset = ((count - 1) * step_angle) / 2;
-  int32_t cosine = cos_lookup(outer_offset);
-  int32_t sine = sin_lookup(outer_offset);
-  if (cosine < 0) cosine = -cosine;
-  if (sine < 0) sine = -sine;
-  int32_t extent = cosine * cell_h + sine * cell_w;
-  return (extent + 2 * TRIG_MAX_RATIO - 1) / (2 * TRIG_MAX_RATIO);
+static void draw_clock_glyph(GContext *ctx, int glyph_idx, GRect cell,
+                             DigitFontStyle style, const RingMaskState *ring_mask,
+                             bool real_light, bool bold, ClockTone tone) {
+  GColor foreground = tone == CLOCK_TONE_DARK ? GColorBlack : GColorWhite;
+  GColor outline = tone == CLOCK_TONE_DARK ? GColorWhite : GColorBlack;
+  bool use_real_light = real_light && tone == CLOCK_TONE_BRIGHT;
+  int weight = bold ? 2 : 0;
+
+  if (style == FONT_SEGMENTED_LCD) {
+    int lcd_weight = glyph_idx == 1 && weight > 0 ? 1 : weight;
+    draw_lcd_glyph(ctx, glyph_idx, cell, foreground, ring_mask,
+                   use_real_light, lcd_weight, false);
+    return;
+  }
+
+  if (style == FONT_IMPORTED && s_custom_font_loaded) {
+    draw_custom_glyph(ctx, glyph_idx, cell, outline, ring_mask, false, weight + 2);
+    draw_custom_glyph(ctx, glyph_idx, cell, foreground, ring_mask,
+                      use_real_light, weight);
+  } else if (style == FONT_DOT_MATRIX || style == FONT_IMPORTED) {
+    draw_dot_glyph(ctx, glyph_idx, cell, foreground, ring_mask, false, weight);
+  }
 }
-#endif
 
 static void render_clock_glyphs(GContext *ctx, GRect bounds, EdgeClockPos pos,
                                 const char *text, DigitFontStyle style,
                                 uint8_t size_percent, uint8_t border_width,
                                 ClockAlign alignment, const RingMaskState *ring_mask,
-                                bool real_light) {
+                                bool real_light, bool bold, ClockTone tone) {
   int glyphs[5];
   int count = 0;
   for (int i = 0; text[i] && count < 5; i++) {
@@ -577,8 +754,7 @@ static void render_clock_glyphs(GContext *ctx, GRect bounds, EdgeClockPos pos,
   if (size_percent > CLOCK_SIZE_MAX) size_percent = CLOCK_SIZE_MAX;
   if (border_width < RING_BORDER_WIDTH_MIN) border_width = RING_BORDER_WIDTH_MIN;
   if (border_width > RING_BORDER_WIDTH_MAX) border_width = RING_BORDER_WIDTH_MAX;
-  const int margin = 2;
-  int inset = border_width + margin;
+  int inset = (border_width + 1) / 2;
   int available_h = TIMER_RING_BAND_PX - 2 * inset;
   if (available_h < 9) available_h = 9;
   int cell_h = available_h * size_percent / 100;
@@ -587,76 +763,63 @@ static void render_clock_glyphs(GContext *ctx, GRect bounds, EdgeClockPos pos,
   if (cell_w < 5) cell_w = 5;
   int gap = 2 * size_percent / CLOCK_SIZE_MAX;
   if (gap < 1) gap = 1;
+  int total_w;
+  int start_x;
+  int y;
 
 #if defined(PBL_ROUND)
   GPoint center = grect_center_point(&bounds);
-  int base_radius = (bounds.size.w < bounds.size.h ? bounds.size.w : bounds.size.h) / 2 -
-                    TIMER_RING_BAND_PX / 2 - 2;
-  if (base_radius < 1) return;
-  int align_offset = 0;
-  bool fits_ring_band = false;
+  int outer_radius = (bounds.size.w < bounds.size.h ? bounds.size.w : bounds.size.h) / 2 - 2;
+  int inner_radius = outer_radius - TIMER_RING_BAND_PX;
+  int outer_limit = outer_radius - inset;
+  int inner_limit = inner_radius + inset;
+  const int outline_margin = 2;
+  bool fits_ring_space = false;
+  float radial_center = 0;
+
   while (cell_h >= 9) {
     cell_w = cell_h * 5 / 9;
     if (cell_w < 5) cell_w = 5;
-    int radial_extent = clock_glyph_radial_extent(count, cell_w, cell_h,
-                                                  gap, base_radius);
-    if (radial_extent <= available_h / 2) {
-      align_offset = available_h / 2 - radial_extent;
-      if (alignment == CLOCK_ALIGN_CENTER) {
-        align_offset = 0;
+    total_w = count * cell_w + (count - 1) * gap;
+    int half_width = (total_w + 1) / 2 + outline_margin;
+    int half_height = (cell_h + 1) / 2 + outline_margin;
+    if (half_width >= outer_limit) {
+      cell_h--;
+      continue;
+    }
+
+    float outer_y_limit = sqrtf((float)(outer_limit * outer_limit -
+                                        half_width * half_width));
+    float min_center = inner_limit + half_height;
+    float max_center = outer_y_limit - half_height;
+    if (min_center <= max_center) {
+      if (alignment == CLOCK_ALIGN_OUTER) {
+        radial_center = max_center;
+      } else if (alignment == CLOCK_ALIGN_INNER) {
+        radial_center = min_center;
       } else {
-        for (int i = 0; i < 3; i++) {
-          int test_radius = alignment == CLOCK_ALIGN_OUTER
-            ? base_radius + align_offset : base_radius - align_offset;
-          if (test_radius < 1) break;
-          radial_extent = clock_glyph_radial_extent(count, cell_w, cell_h,
-                                                    gap, test_radius);
-          if (radial_extent > available_h / 2) break;
-          align_offset = available_h / 2 - radial_extent;
-        }
+        radial_center = (min_center + max_center) / 2.0f;
       }
-      int aligned_extent = clock_glyph_radial_extent(
-        count, cell_w, cell_h, gap,
-        alignment == CLOCK_ALIGN_OUTER ? base_radius + align_offset :
-        (alignment == CLOCK_ALIGN_INNER ? base_radius - align_offset : base_radius));
-      if (aligned_extent <= available_h / 2) {
-        fits_ring_band = true;
-        break;
-      }
+      fits_ring_space = true;
+      break;
     }
     cell_h--;
   }
-  if (!fits_ring_band) return;
+  if (!fits_ring_space) return;
   cell_w = cell_h * 5 / 9;
   if (cell_w < 5) cell_w = 5;
-  int radius = alignment == CLOCK_ALIGN_OUTER ? base_radius + align_offset :
-    (alignment == CLOCK_ALIGN_INNER ? base_radius - align_offset : base_radius);
-  if (radius < 1) return;
-  int pitch = cell_w + gap;
-  int32_t step_angle = (int32_t)(TRIG_MAX_ANGLE * pitch / (6.2831853f * radius));
-  int32_t center_angle = pos == CLOCK_POS_TOP ? 0 : TRIG_MAX_ANGLE / 2;
-  int direction = pos == CLOCK_POS_TOP ? 1 : -1;
-
-  for (int i = 0; i < count; i++) {
-    int32_t offset = ((2 * i - (count - 1)) * step_angle) / 2;
-    int32_t angle = center_angle + direction * offset;
-    int x = center.x + (sin_lookup(angle) * radius) / TRIG_MAX_RATIO;
-    int y = center.y - (cos_lookup(angle) * radius) / TRIG_MAX_RATIO;
-    GRect cell = GRect(x - cell_w / 2, y - cell_h / 2, cell_w, cell_h);
-    if (style == FONT_IMPORTED && s_custom_font_loaded) {
-      draw_custom_glyph(ctx, glyphs[i], cell, GColorWhite, ring_mask, real_light);
-    } else if (style == FONT_DOT_MATRIX || style == FONT_IMPORTED) {
-      draw_dot_glyph(ctx, glyphs[i], cell, GColorWhite, ring_mask, real_light);
-    } else {
-      draw_lcd_glyph(ctx, glyphs[i], cell, GColorWhite, ring_mask, real_light);
-    }
-  }
+  total_w = count * cell_w + (count - 1) * gap;
+  start_x = center.x - total_w / 2;
+  int y_center = pos == CLOCK_POS_TOP
+    ? center.y - (int)(radial_center + 0.5f)
+    : center.y + (int)(radial_center + 0.5f);
+  y = y_center - cell_h / 2;
 #else
-  int total_w = count * cell_w + (count - 1) * gap;
-  int start_x = bounds.origin.x + (bounds.size.w - total_w) / 2;
+  total_w = count * cell_w + (count - 1) * gap;
+  start_x = bounds.origin.x + (bounds.size.w - total_w) / 2;
   int band_y = pos == CLOCK_POS_TOP ? bounds.origin.y + 2 :
                bounds.origin.y + bounds.size.h - TIMER_RING_BAND_PX - 2;
-  int y = band_y + (TIMER_RING_BAND_PX - cell_h) / 2;
+  y = band_y + (TIMER_RING_BAND_PX - cell_h) / 2;
   if (alignment == CLOCK_ALIGN_OUTER) {
     y = pos == CLOCK_POS_TOP
       ? band_y + inset
@@ -666,23 +829,20 @@ static void render_clock_glyphs(GContext *ctx, GRect bounds, EdgeClockPos pos,
       ? band_y + TIMER_RING_BAND_PX - inset - cell_h
       : band_y + inset;
   }
+#endif
+
   for (int i = 0; i < count; i++) {
     GRect cell = GRect(start_x + i * (cell_w + gap), y, cell_w, cell_h);
-    if (style == FONT_IMPORTED && s_custom_font_loaded) {
-      draw_custom_glyph(ctx, glyphs[i], cell, GColorWhite, ring_mask, real_light);
-    } else if (style == FONT_DOT_MATRIX || style == FONT_IMPORTED) {
-      draw_dot_glyph(ctx, glyphs[i], cell, GColorWhite, ring_mask, real_light);
-    } else {
-      draw_lcd_glyph(ctx, glyphs[i], cell, GColorWhite, ring_mask, real_light);
-    }
+    draw_clock_glyph(ctx, glyphs[i], cell, style, ring_mask,
+                     real_light, bold, tone);
   }
-#endif
 }
 
 void render_edge_clock(GContext *ctx, GRect bounds, EdgeClockPos pos, ClockFormat format,
                        DigitFontStyle style, uint8_t size_percent,
                        uint8_t border_width, ClockAlign alignment,
-                       const RingMaskState *ring_mask, bool real_light) {
+                       const RingMaskState *ring_mask, bool real_light, bool bold,
+                       ClockTone tone) {
   if (pos == CLOCK_POS_OFF) return;
 
   time_t now = time(NULL);
@@ -696,5 +856,5 @@ void render_edge_clock(GContext *ctx, GRect bounds, EdgeClockPos pos, ClockForma
   }
 
   render_clock_glyphs(ctx, bounds, pos, buf, style, size_percent, border_width,
-                      alignment, ring_mask, real_light);
+                      alignment, ring_mask, real_light, bold, tone);
 }

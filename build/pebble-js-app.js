@@ -157,25 +157,34 @@
 	
 	function buildCustomFontChunks(settings) {
 	  var encoded = getSettingValue(settings, 'KEY_CUSTOM_FONT_DATA', '');
-	  if (!encoded) return { chunks: [], hash: 0 };
+	  if (!encoded) return { chunks: [], hash: 0, sizePercent: 100 };
 	
 	  var fontData;
 	  try {
 	    fontData = JSON.parse(encoded);
 	  } catch (error) {
 	    console.error('Invalid imported font data: ' + error);
-	    return { chunks: [], hash: null };
+	    return { chunks: [], hash: null, sizePercent: 100 };
+	  }
+	  var sizePercent = parseInt(fontData && fontData.sizePercent, 10);
+	  if (isNaN(sizePercent)) sizePercent = 100;
+	  if (sizePercent < 80 || sizePercent > 120) {
+	    console.error('Invalid imported font size adjustment');
+	    sizePercent = 100;
+	  }
+	  if (fontData && !fontData.data) {
+	    return { chunks: [], hash: 0, sizePercent: sizePercent };
 	  }
 	  if (!fontData || fontData.version !== 1 || fontData.width !== 32 ||
 	      fontData.height !== 48 || typeof fontData.data !== 'string') {
 	    console.error('Unsupported imported font data');
-	    return { chunks: [], hash: null };
+	    return { chunks: [], hash: null, sizePercent: sizePercent };
 	  }
 	
 	  var bytes = decodeBase64(fontData.data);
 	  if (!bytes || bytes.length !== 2112) {
 	    console.error('Imported font has an invalid bitmap size');
-	    return { chunks: [], hash: null };
+	    return { chunks: [], hash: null, sizePercent: sizePercent };
 	  }
 	
 	  var hash = 2166136261;
@@ -196,7 +205,7 @@
 	    }
 	    chunks.push(chunk);
 	  }
-	  return { chunks: chunks, hash: hash };
+	  return { chunks: chunks, hash: hash, sizePercent: sizePercent };
 	}
 	
 	function decodeBase64(encoded) {
@@ -321,6 +330,9 @@
 	    KEY_SNOOZE_MINUTES: getIntegerSetting(settings, 'KEY_SNOOZE_MINUTES', 1),
 	    KEY_ALARM_FLASH: getBooleanSetting(settings, 'KEY_ALARM_FLASH', true),
 	    KEY_LCD_REAL_LIGHT: getBooleanSetting(settings, 'KEY_LCD_REAL_LIGHT', false),
+	    KEY_CLOCK_BOLD: getBooleanSetting(settings, 'KEY_CLOCK_BOLD', true),
+	    KEY_CLOCK_TONE: getIntegerSetting(settings, 'KEY_CLOCK_TONE', 0),
+	    KEY_IMPORTED_FONT_SIZE: customFont.sizePercent,
 	    KEY_PRIMARY_TINT: getIntegerSetting(settings, 'KEY_PRIMARY_TINT', 0)
 	  };
 	  var managerDict = null;
@@ -593,7 +605,7 @@
 /* 5 */
 /***/ (function(module, exports) {
 
-	module.exports = {"KEY_ALARM_FLASH":218,"KEY_ALARM_VIBRATION":213,"KEY_CLOCK_ALIGN":220,"KEY_CLOCK_FORMAT":211,"KEY_CLOCK_POS":103,"KEY_CLOCK_SIZE":219,"KEY_CUSTOM_FONT_CHUNK":225,"KEY_CUSTOM_FONT_DATA":224,"KEY_CUSTOM_FONT_HASH":226,"KEY_FONT_STYLE":100,"KEY_LCD_REAL_LIGHT":222,"KEY_MANAGER_DATA":209,"KEY_PALETTE_COLORS":206,"KEY_PALETTE_COUNT":207,"KEY_PALETTE_ORDER":105,"KEY_PIN_ACTION":200,"KEY_PIN_ID":201,"KEY_PIN_THRESHOLD":104,"KEY_PIN_TIMESTAMP":202,"KEY_PIN_TITLE":203,"KEY_PRESET_DATA":208,"KEY_PRIMARY_TINT":223,"KEY_REQUEST_MANAGER":210,"KEY_RING_BORDER_WIDTH":217,"KEY_RING_DIR":102,"KEY_RING_DITHER":215,"KEY_RING_DITHER_PERCENT":216,"KEY_RING_ORDER":212,"KEY_RING_SORT_METRIC":221,"KEY_RING_START":101,"KEY_SNOOZE_MINUTES":214}
+	module.exports = {"KEY_ALARM_FLASH":218,"KEY_ALARM_VIBRATION":213,"KEY_CLOCK_ALIGN":220,"KEY_CLOCK_BOLD":227,"KEY_CLOCK_FORMAT":211,"KEY_CLOCK_POS":103,"KEY_CLOCK_SIZE":219,"KEY_CLOCK_TONE":228,"KEY_CUSTOM_FONT_CHUNK":225,"KEY_CUSTOM_FONT_DATA":224,"KEY_CUSTOM_FONT_HASH":226,"KEY_FONT_STYLE":100,"KEY_IMPORTED_FONT_SIZE":229,"KEY_LCD_REAL_LIGHT":222,"KEY_MANAGER_DATA":209,"KEY_PALETTE_COLORS":206,"KEY_PALETTE_COUNT":207,"KEY_PALETTE_ORDER":105,"KEY_PIN_ACTION":200,"KEY_PIN_ID":201,"KEY_PIN_THRESHOLD":104,"KEY_PIN_TIMESTAMP":202,"KEY_PIN_TITLE":203,"KEY_PRESET_DATA":208,"KEY_PRIMARY_TINT":223,"KEY_REQUEST_MANAGER":210,"KEY_RING_BORDER_WIDTH":217,"KEY_RING_DIR":102,"KEY_RING_DITHER":215,"KEY_RING_DITHER_PERCENT":216,"KEY_RING_ORDER":212,"KEY_RING_SORT_METRIC":221,"KEY_RING_START":101,"KEY_SNOOZE_MINUTES":214}
 
 /***/ }),
 /* 6 */
@@ -626,8 +638,26 @@
 	        "type": "toggle",
 	        "messageKey": "KEY_LCD_REAL_LIGHT",
 	        "label": "Real Light LCD",
-	        "description": "Give lit segments and dots a bright surface with a pure-white core.",
+	        "description": "Give lit segments, dots, and imported digits a bright halo with a pure-white core.",
 	        "defaultValue": false
+	      },
+	      {
+	        "type": "toggle",
+	        "messageKey": "KEY_CLOCK_BOLD",
+	        "label": "Bold Clock Digits",
+	        "description": "Thicken all clock digit styles for easier reading.",
+	        "defaultValue": true
+	      },
+	      {
+	        "type": "select",
+	        "messageKey": "KEY_CLOCK_TONE",
+	        "label": "Clock Tone",
+	        "description": "Choose a bright or dark clock. Segmented digits use a solid tone; other styles use a contrasting edge.",
+	        "defaultValue": "0",
+	        "options": [
+	          { "label": "Bright", "value": "0" },
+	          { "label": "Dark", "value": "1" }
+	        ]
 	      },
 	      {
 	        "type": "select",
@@ -946,15 +976,218 @@
 	      return element;
 	    }
 	
-	    function rasterizeImportedFont(file, status) {
+	    var fontSourceDatabase = 'timertime-imported-font';
+	    var fontSourceStore = 'font';
+	
+	    function openFontSourceDatabase() {
+	      return new Promise(function(resolve, reject) {
+	        if (!window.indexedDB) {
+	          reject(new Error('IndexedDB is unavailable.'));
+	          return;
+	        }
+	        var request = window.indexedDB.open(fontSourceDatabase, 1);
+	        request.onupgradeneeded = function() {
+	          if (!request.result.objectStoreNames.contains(fontSourceStore)) {
+	            request.result.createObjectStore(fontSourceStore);
+	          }
+	        };
+	        request.onsuccess = function() {
+	          resolve(request.result);
+	        };
+	        request.onerror = function() {
+	          reject(request.error || new Error('Could not open font storage.'));
+	        };
+	      });
+	    }
+	
+	    function saveImportedFontSource(file) {
+	      return openFontSourceDatabase().then(function(database) {
+	        return new Promise(function(resolve, reject) {
+	          var transaction = database.transaction(fontSourceStore, 'readwrite');
+	          transaction.objectStore(fontSourceStore).put({
+	            blob: file.blob || file,
+	            name: file.name,
+	            type: file.type || 'application/octet-stream'
+	          }, 'last-imported');
+	          transaction.oncomplete = function() {
+	            database.close();
+	            resolve();
+	          };
+	          transaction.onerror = function() {
+	            database.close();
+	            reject(transaction.error || new Error('Could not save the imported font.'));
+	          };
+	          transaction.onabort = function() {
+	            database.close();
+	            reject(transaction.error || new Error('Saving the imported font was aborted.'));
+	          };
+	        });
+	      });
+	    }
+	
+	    function loadImportedFontSource() {
+	      return openFontSourceDatabase().then(function(database) {
+	        return new Promise(function(resolve, reject) {
+	          var transaction = database.transaction(fontSourceStore, 'readonly');
+	          var request = transaction.objectStore(fontSourceStore).get('last-imported');
+	          var savedFont = null;
+	          request.onsuccess = function() {
+	            savedFont = request.result || null;
+	          };
+	          transaction.oncomplete = function() {
+	            database.close();
+	            resolve(savedFont);
+	          };
+	          transaction.onerror = function() {
+	            database.close();
+	            reject(transaction.error || new Error('Could not load the saved font.'));
+	          };
+	          transaction.onabort = function() {
+	            database.close();
+	            reject(transaction.error || new Error('Loading the saved font was aborted.'));
+	          };
+	        });
+	      });
+	    }
+	
+	    function getFontFamilyName(file) {
+	      var source = file.blob || file;
+	      var fallbackName = file.name.replace(/\.(ttf|otf)$/i, '');
+	      return new Promise(function(resolve) {
+	        var reader = new FileReader();
+	        reader.onerror = function() {
+	          console.warn('Could not read the font name; using its file name.');
+	          resolve(fallbackName);
+	        };
+	        reader.onload = function() {
+	          var buffer = reader.result;
+	          var view = new DataView(buffer);
+	          if (view.byteLength < 12) {
+	            console.warn('Font name table is unavailable; using the file name.');
+	            resolve(fallbackName);
+	            return;
+	          }
+	          var tableCount = view.getUint16(4, false);
+	          var nameOffset = -1;
+	          var nameLength = 0;
+	          for (var tableIndex = 0; tableIndex < tableCount; tableIndex++) {
+	            var tableOffset = 12 + tableIndex * 16;
+	            if (tableOffset + 16 > view.byteLength) break;
+	            if (String.fromCharCode(
+	                view.getUint8(tableOffset), view.getUint8(tableOffset + 1),
+	                view.getUint8(tableOffset + 2), view.getUint8(tableOffset + 3)) === 'name') {
+	              nameOffset = view.getUint32(tableOffset + 8, false);
+	              nameLength = view.getUint32(tableOffset + 12, false);
+	              break;
+	            }
+	          }
+	
+	          var bestName = '';
+	          var bestScore = Infinity;
+	          if (nameOffset >= 0 && nameOffset + 6 <= view.byteLength &&
+	              nameOffset + nameLength <= view.byteLength) {
+	            var recordCount = view.getUint16(nameOffset + 2, false);
+	            var stringsOffset = nameOffset + view.getUint16(nameOffset + 4, false);
+	            for (var recordIndex = 0; recordIndex < recordCount; recordIndex++) {
+	              var recordOffset = nameOffset + 6 + recordIndex * 12;
+	              if (recordOffset + 12 > nameOffset + nameLength) break;
+	              var platform = view.getUint16(recordOffset, false);
+	              var language = view.getUint16(recordOffset + 4, false);
+	              var nameId = view.getUint16(recordOffset + 6, false);
+	              var length = view.getUint16(recordOffset + 8, false);
+	              var stringOffset = stringsOffset + view.getUint16(recordOffset + 10, false);
+	              if ((nameId !== 16 && nameId !== 1) ||
+	                  (platform !== 0 && platform !== 3) ||
+	                  stringOffset + length > view.byteLength || length < 2 || length % 2 !== 0) {
+	                continue;
+	              }
+	              var candidate = '';
+	              for (var charOffset = 0; charOffset < length; charOffset += 2) {
+	                candidate += String.fromCharCode(
+	                  view.getUint16(stringOffset + charOffset, false));
+	              }
+	              candidate = candidate.replace(/\0/g, '').trim();
+	              var score = (nameId === 16 ? 0 : 100) +
+	                (platform === 3 ? 0 : 10) +
+	                (language === 0x0409 ? 0 : language === 0 ? 1 : 2);
+	              if (candidate && score < bestScore) {
+	                bestName = candidate;
+	                bestScore = score;
+	              }
+	            }
+	          }
+	          if (!bestName) {
+	            console.warn('Font family name was not found; using the file name.');
+	          }
+	          resolve(bestName || fallbackName);
+	        };
+	        try {
+	          reader.readAsArrayBuffer(source);
+	        } catch (error) {
+	          console.warn('Could not read the font name; using its file name: ' + error);
+	          resolve(fallbackName);
+	        }
+	      });
+	    }
+	
+	    function findFontStyleSelect() {
+	      var selects = form.querySelectorAll('select');
+	      for (var selectIndex = 0; selectIndex < selects.length; selectIndex++) {
+	        var options = selects[selectIndex].options;
+	        var hasDotMatrix = false;
+	        var hasSegmented = false;
+	        for (var optionIndex = 0; optionIndex < options.length; optionIndex++) {
+	          if (options[optionIndex].value === '0' &&
+	              options[optionIndex].textContent.indexOf('Dot-Matrix') === 0) {
+	            hasDotMatrix = true;
+	          } else if (options[optionIndex].value === '1' &&
+	              options[optionIndex].textContent.indexOf('Segmented LCD') === 0) {
+	            hasSegmented = true;
+	          }
+	        }
+	        if (hasDotMatrix && hasSegmented) return selects[selectIndex];
+	      }
+	      return null;
+	    }
+	
+	    var selectedFontFile = null;
+	    var fontImportButton;
+	    var fontStyleSelect = findFontStyleSelect();
+	
+	    function updateFontMenuLabel(fontName) {
+	      if (!fontStyleSelect) return;
+	      for (var optionIndex = 0; optionIndex < fontStyleSelect.options.length; optionIndex++) {
+	        var option = fontStyleSelect.options[optionIndex];
+	        if (option.value === '2') {
+	          option.textContent = fontName || 'Imported TTF/OTF';
+	          return;
+	        }
+	      }
+	    }
+	
+	    function rasterizeImportedFont(file, status, weight, fontStyle) {
 	      status.textContent = 'Reading and rasterizing font...';
 	      if (submit) submit.disabled = true;
 	      function fail(message) {
 	        status.textContent = message;
 	        if (submit) submit.disabled = false;
+	        if (fontImportButton) fontImportButton.disabled = !selectedFontFile;
+	        if (fontInput) fontInput.disabled = false;
+	        if (weightSelect) weightSelect.disabled = false;
+	        if (styleSelect) styleSelect.disabled = false;
+	        if (fontSizeRange) fontSizeRange.disabled = false;
 	      }
+	      if (fontImportButton) fontImportButton.disabled = true;
+	      if (fontInput) fontInput.disabled = true;
+	      if (weightSelect) weightSelect.disabled = true;
+	      if (styleSelect) styleSelect.disabled = true;
+	      if (fontSizeRange) fontSizeRange.disabled = true;
 	      if (!customFontItem || !fontStyleItem) {
 	        fail('Imported fonts are unavailable in this configuration page.');
+	        return;
+	      }
+	      if (!submit) {
+	        fail('Could not find the settings submit button to import this font.');
 	        return;
 	      }
 	      if (!/\.(ttf|otf)$/i.test(file.name)) {
@@ -967,6 +1200,7 @@
 	      }
 	
 	      var reader = new FileReader();
+	      var fontNamePromise = getFontFamilyName(file);
 	      reader.onerror = function() {
 	        fail('Could not read the selected font file.');
 	      };
@@ -987,7 +1221,9 @@
 	            return;
 	          }
 	
-	          context.font = '100px "' + family + '"';
+	          var fontPrefix = fontStyle === 'normal' ? '' : fontStyle + ' ';
+	          fontPrefix += weight + ' ';
+	          context.font = fontPrefix + '100px "' + family + '"';
 	          context.textAlign = 'center';
 	          context.textBaseline = 'alphabetic';
 	          var maxWidth = 0;
@@ -1011,7 +1247,7 @@
 	          }
 	
 	          var fontSize = 100 * Math.min((width - 8) / maxWidth, (height - 8) / maxHeight);
-	          context.font = fontSize + 'px "' + family + '"';
+	          context.font = fontPrefix + fontSize + 'px "' + family + '"';
 	          context.fillStyle = '#fff';
 	          var small = document.createElement('canvas');
 	          small.width = 32;
@@ -1039,7 +1275,7 @@
 	            for (var y = 0; y < 48; y++) {
 	              for (var x = 0; x < 32; x++) {
 	                var pixel = (y * 32 + x) * 4;
-	                if (pixels[pixel + 3] >= 128) {
+	                if (pixels[pixel + 3] >= 32) {
 	                  var offset = glyphIndex * 192 + y * 4 + (x >> 3);
 	                  bitmap[offset] |= 1 << (7 - (x & 7));
 	                }
@@ -1051,15 +1287,29 @@
 	          for (var dataIndex = 0; dataIndex < bitmap.length; dataIndex++) {
 	            binary += String.fromCharCode(bitmap[dataIndex]);
 	          }
-	          customFontItem.set(JSON.stringify({
-	            version: 1,
-	            width: 32,
-	            height: 48,
-	            data: btoa(binary)
-	          }));
-	          fontStyleItem.set('2');
-	          status.textContent = file.name + ' is ready. Save settings to send it to the watch.';
-	          if (submit) submit.disabled = false;
+	          fontNamePromise.then(function(fontName) {
+	            customFontItem.set(JSON.stringify({
+	              version: 1,
+	              width: 32,
+	              height: 48,
+	              name: fontName,
+	              weight: weight,
+	              style: fontStyle,
+	              sizePercent: parseInt(fontSizeRange.value, 10),
+	              data: btoa(binary)
+	            }));
+	            fontStyleItem.set('2');
+	            updateFontMenuLabel(fontName);
+	            status.textContent = 'Saving ' + fontName + ' for future adjustments...';
+	            saveImportedFontSource(file).then(function() {
+	              status.textContent = 'Importing ' + fontName + ' to Pebble...';
+	              submit.click();
+	            }, function(error) {
+	              console.error('Could not save the original imported font: ' + error);
+	              status.textContent = 'The font was imported, but its source could not be saved. Select it again to make further changes.';
+	              submit.click();
+	            });
+	          });
 	        }).catch(function(error) {
 	          console.error('Could not load imported font: ' + error);
 	          fail('Could not load this font. Verify that it is a valid TTF or OTF file.');
@@ -1069,29 +1319,134 @@
 	    }
 	
 	    var fontHeading = document.createElement('h2');
-	    fontHeading.textContent = 'Imported Digit Font';
+	    fontHeading.textContent = 'Adjust Imported Font';
 	    fontSection.className = 'timertime-manager';
 	    fontSection.appendChild(fontHeading);
 	    var fontNote = document.createElement('p');
 	    fontNote.className = 'tt-note';
 	    fontNote.textContent =
-	      'Choose a TTF or OTF file. TimerTime rasterizes only digits 0–9 and the colon on your phone.';
+	      'Choose a TTF or OTF file once; its source is saved on this device for later adjustments. Adjust weight, style, or display size (80%–120% in 1% steps), then import to rasterize digits 0–9 and the colon.';
 	    fontSection.appendChild(fontNote);
 	    var fontInput = document.createElement('input');
 	    fontInput.type = 'file';
 	    fontInput.accept = '.ttf,.otf,font/ttf,font/otf';
 	    fontInput.addEventListener('change', function() {
-	      if (fontInput.files && fontInput.files.length > 0) {
-	        rasterizeImportedFont(fontInput.files[0], fontStatus);
-	      }
+	      selectedFontFile = fontInput.files && fontInput.files.length > 0
+	        ? fontInput.files[0] : null;
+	      fontImportButton.disabled = !selectedFontFile;
+	      fontStatus.textContent = selectedFontFile
+	        ? selectedFontFile.name + ' selected. Choose a weight and style, then import.'
+	        : 'No font file selected.';
 	    });
 	    fontSection.appendChild(label('Font file', fontInput));
+	
+	    var savedFontOptions = {};
+	    if (customFontItem && customFontItem.get()) {
+	      try {
+	        savedFontOptions = JSON.parse(customFontItem.get());
+	      } catch (error) {
+	        console.error('Invalid imported font options: ' + error);
+	      }
+	    }
+	    updateFontMenuLabel(savedFontOptions.name);
+	
+	    var weightSelect = document.createElement('select');
+	    [
+	      { value: '100', text: 'Thin (100)' },
+	      { value: '200', text: 'Extra-light (200)' },
+	      { value: '300', text: 'Light (300)' },
+	      { value: '400', text: 'Regular (400)' },
+	      { value: '500', text: 'Medium (500)' },
+	      { value: '600', text: 'Semi-bold (600)' },
+	      { value: '700', text: 'Bold (700)' },
+	      { value: '800', text: 'Extra-bold (800)' },
+	      { value: '900', text: 'Black (900)' }
+	    ].forEach(function(optionData) {
+	      var option = document.createElement('option');
+	      option.value = optionData.value;
+	      option.textContent = optionData.text;
+	      weightSelect.appendChild(option);
+	    });
+	    weightSelect.value = String(savedFontOptions.weight || '400');
+	    if (!weightSelect.value) weightSelect.value = '400';
+	    fontSection.appendChild(label('Weight', weightSelect));
+	
+	    var styleSelect = document.createElement('select');
+	    [
+	      { value: 'normal', text: 'Normal' },
+	      { value: 'italic', text: 'Italic' },
+	      { value: 'oblique', text: 'Oblique' }
+	    ].forEach(function(optionData) {
+	      var option = document.createElement('option');
+	      option.value = optionData.value;
+	      option.textContent = optionData.text;
+	      styleSelect.appendChild(option);
+	    });
+	    styleSelect.value = savedFontOptions.style || 'normal';
+	    if (!styleSelect.value) styleSelect.value = 'normal';
+	    fontSection.appendChild(label('Style', styleSelect));
+	
+	    var fontSizeRange = document.createElement('input');
+	    fontSizeRange.type = 'range';
+	    fontSizeRange.min = '80';
+	    fontSizeRange.max = '120';
+	    fontSizeRange.step = '1';
+	    fontSizeRange.value = String(savedFontOptions.sizePercent || 100);
+	    if (parseInt(fontSizeRange.value, 10) < 80 ||
+	        parseInt(fontSizeRange.value, 10) > 120) {
+	      fontSizeRange.value = '100';
+	    }
+	    var fontSizeNote = document.createElement('p');
+	    fontSizeNote.className = 'tt-note';
+	    function updateFontSize() {
+	      var sizePercent = parseInt(fontSizeRange.value, 10);
+	      fontSizeNote.textContent = 'Imported digit size: ' + sizePercent + '%';
+	      savedFontOptions.sizePercent = sizePercent;
+	      if (customFontItem) customFontItem.set(JSON.stringify(savedFontOptions));
+	    }
+	    fontSizeRange.addEventListener('input', updateFontSize);
+	    fontSection.appendChild(label('Size adjustment (1% steps)', fontSizeRange));
+	    fontSection.appendChild(fontSizeNote);
+	    updateFontSize();
+	
 	    var fontStatus = document.createElement('p');
 	    fontStatus.className = 'tt-note';
-	    fontStatus.textContent = customFontItem && customFontItem.get()
-	      ? 'An imported font is saved in configuration. Choose Imported TTF/OTF to use it.'
+	    fontStatus.textContent = savedFontOptions.data
+	      ? 'Loading the saved font file for adjustments...'
 	      : 'No imported font selected.';
 	    fontSection.appendChild(fontStatus);
+	    fontImportButton = button('Import to Pebble', function() {
+	      if (!selectedFontFile) return;
+	      fontImportButton.disabled = true;
+	      rasterizeImportedFont(
+	        selectedFontFile, fontStatus, weightSelect.value, styleSelect.value);
+	    });
+	    fontImportButton.disabled = !selectedFontFile;
+	    fontSection.appendChild(fontImportButton);
+	    if (savedFontOptions.data) {
+	      loadImportedFontSource().then(function(savedFont) {
+	        if (!savedFont || !savedFont.blob || selectedFontFile) {
+	          if (!selectedFontFile) {
+	            fontStatus.textContent = 'Imported digits are saved. Select the original font file to adjust them.';
+	          }
+	          return;
+	        }
+	        selectedFontFile = savedFont;
+	        fontStatus.textContent = (savedFontOptions.name || savedFont.name) +
+	          ' loaded. Choose a weight and style, then import.';
+	        fontImportButton.disabled = false;
+	        if (!savedFontOptions.name) {
+	          getFontFamilyName(savedFont).then(function(fontName) {
+	            savedFontOptions.name = fontName;
+	            customFontItem.set(JSON.stringify(savedFontOptions));
+	            updateFontMenuLabel(fontName);
+	          });
+	        }
+	      }).catch(function(error) {
+	        console.error('Could not load the saved font source: ' + error);
+	        fontStatus.textContent = 'Imported digits are saved. Select the original font file to adjust them.';
+	      });
+	    }
 	
 	    function colorOptions(select, selectedHex) {
 	      var channels = ['00', '55', 'AA', 'FF'];

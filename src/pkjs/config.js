@@ -25,8 +25,26 @@ module.exports = [
         "type": "toggle",
         "messageKey": "KEY_LCD_REAL_LIGHT",
         "label": "Real Light LCD",
-        "description": "Give lit segments and dots a bright surface with a pure-white core.",
+        "description": "Give lit segments, dots, and imported digits a bright halo with a pure-white core.",
         "defaultValue": false
+      },
+      {
+        "type": "toggle",
+        "messageKey": "KEY_CLOCK_BOLD",
+        "label": "Bold Clock Digits",
+        "description": "Thicken all clock digit styles for easier reading.",
+        "defaultValue": true
+      },
+      {
+        "type": "select",
+        "messageKey": "KEY_CLOCK_TONE",
+        "label": "Clock Tone",
+        "description": "Choose a bright or dark clock. Segmented digits use a solid tone; other styles use a contrasting edge.",
+        "defaultValue": "0",
+        "options": [
+          { "label": "Bright", "value": "0" },
+          { "label": "Dark", "value": "1" }
+        ]
       },
       {
         "type": "select",

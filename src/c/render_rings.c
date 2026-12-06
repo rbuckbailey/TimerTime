@@ -46,6 +46,28 @@ static int ring_effective_border_width(const RingMask *ring) {
 #if defined(PBL_ROUND)
 static bool round_ring_progress_covers_point(const RingMask *ring, GPoint point);
 
+static void draw_round_dither_track_range(GContext *ctx, const RingMask *ring,
+                                          int center_x, int center_y, int dy,
+                                          int start_x, int end_x,
+                                          int inner_dither_radius,
+                                          int outer_dither_radius,
+                                          int inner_radius_squared,
+                                          int outer_radius_squared) {
+  for (int x = start_x; x <= end_x; x++) {
+    int dx = x - center_x;
+    int distance_squared = dx * dx + dy * dy;
+    bool in_dither_area = inner_dither_radius < outer_dither_radius &&
+      distance_squared <= outer_radius_squared &&
+      (inner_dither_radius <= 0 || distance_squared >= inner_radius_squared);
+    bool in_progress = in_dither_area &&
+      round_ring_progress_covers_point(ring, GPoint(x, center_y + dy));
+    GColor color = in_dither_area && !in_progress
+      ? ring_dither_color(ring, x, center_y + dy) : ring->color;
+    graphics_context_set_fill_color(ctx, color);
+    graphics_fill_rect(ctx, GRect(x, center_y + dy, 1, 1), 0, GCornerNone);
+  }
+}
+
 static void draw_round_dither_track(GContext *ctx, const RingMask *ring) {
   int diameter = ring->rect.size.w < ring->rect.size.h ? ring->rect.size.w : ring->rect.size.h;
   int radius = diameter / 2;
@@ -65,19 +87,25 @@ static void draw_round_dither_track(GContext *ctx, const RingMask *ring) {
     int row_squared = ring_radius_squared - dy * dy;
     if (row_squared < 0) continue;
     int outer_dx = (int)sqrtf((float)row_squared);
-    for (int x = center_x - outer_dx; x <= center_x + outer_dx; x++) {
-      int dx = x - center_x;
-      int distance_squared = dx * dx + dy * dy;
-      if (inner_ring_radius > 0 && distance_squared < inner_ring_radius_squared) continue;
-      bool in_dither_area = inner_dither_radius < outer_dither_radius &&
-        distance_squared <= outer_dither_radius_squared &&
-        (inner_dither_radius <= 0 || distance_squared >= inner_radius_squared);
-      bool in_progress = in_dither_area &&
-        round_ring_progress_covers_point(ring, GPoint(x, y));
-      GColor color = in_dither_area && !in_progress
-        ? ring_dither_color(ring, x, y) : ring->color;
-      graphics_context_set_fill_color(ctx, color);
-      graphics_fill_rect(ctx, GRect(x, y, 1, 1), 0, GCornerNone);
+    int inner_dx = -1;
+    int inner_row_squared = inner_ring_radius_squared - dy * dy;
+    if (inner_ring_radius > 0 && inner_row_squared > 0) {
+      inner_dx = (int)ceilf(sqrtf((float)inner_row_squared));
+    }
+    if (inner_dx < 0) {
+      draw_round_dither_track_range(ctx, ring, center_x, center_y, dy,
+                                    center_x - outer_dx, center_x + outer_dx,
+                                    inner_dither_radius, outer_dither_radius,
+                                    inner_radius_squared, outer_dither_radius_squared);
+    } else {
+      draw_round_dither_track_range(ctx, ring, center_x, center_y, dy,
+                                    center_x - outer_dx, center_x - inner_dx,
+                                    inner_dither_radius, outer_dither_radius,
+                                    inner_radius_squared, outer_dither_radius_squared);
+      draw_round_dither_track_range(ctx, ring, center_x, center_y, dy,
+                                    center_x + inner_dx, center_x + outer_dx,
+                                    inner_dither_radius, outer_dither_radius,
+                                    inner_radius_squared, outer_dither_radius_squared);
     }
   }
 }
@@ -130,6 +158,29 @@ static bool round_rect_contains(GRect rect, int radius, GPoint point) {
   return dx * dx + dy * dy <= radius * radius;
 }
 
+static bool round_rect_row_bounds(GRect rect, int radius, int y,
+                                 int *start_x, int *end_x) {
+  int left = rect.origin.x;
+  int top = rect.origin.y;
+  int right = left + rect.size.w - 1;
+  int bottom = top + rect.size.h - 1;
+  if (rect.size.w <= 0 || rect.size.h <= 0 || y < top || y > bottom) return false;
+  if (radius * 2 > rect.size.w) radius = rect.size.w / 2;
+  if (radius * 2 > rect.size.h) radius = rect.size.h / 2;
+
+  int center_y = y < top + radius ? top + radius :
+                 (y > bottom - radius ? bottom - radius : y);
+  int dy = y - center_y;
+  int row_squared = radius * radius - dy * dy;
+  if (row_squared < 0) return false;
+  int extent = (int)sqrtf((float)row_squared);
+  *start_x = left + radius - extent;
+  *end_x = right - radius + extent;
+  if (*start_x < left) *start_x = left;
+  if (*end_x > right) *end_x = right;
+  return *start_x <= *end_x;
+}
+
 static bool rect_ring_track_covers_point(const RingMask *ring, GPoint point) {
   int border_width = ring_effective_border_width(ring);
   int inner_inset = ring->thickness - border_width;
@@ -141,29 +192,42 @@ static bool rect_ring_track_covers_point(const RingMask *ring, GPoint point) {
           !round_rect_contains(inner, 6, point));
 }
 
-static bool rect_ring_full_track_covers_point(const RingMask *ring, GPoint point) {
-  GRect inner = grect_inset(ring->rect, GEdgeInsets(ring->thickness - 1));
-  return round_rect_contains(ring->rect, 8, point) &&
-         (inner.size.w <= 4 || inner.size.h <= 4 ||
-          !round_rect_contains(inner, 6, point));
-}
-
 static bool rect_ring_progress_covers(const RingMask *ring, GPoint point);
 
+static void draw_rect_dither_track_range(GContext *ctx, const RingMask *ring,
+                                        int y, int start_x, int end_x) {
+  for (int x = start_x; x <= end_x; x++) {
+    GPoint point = GPoint(x, y);
+    bool in_dither_area = rect_ring_track_covers_point(ring, point);
+    bool in_progress = in_dither_area && rect_ring_progress_covers(ring, point);
+    GColor color = in_dither_area && !in_progress
+      ? ring_dither_color(ring, x, y) : ring->color;
+    graphics_context_set_fill_color(ctx, color);
+    graphics_fill_rect(ctx, GRect(x, y, 1, 1), 0, GCornerNone);
+  }
+}
+
 static void draw_rect_dither_track(GContext *ctx, const RingMask *ring) {
-  int right = ring->rect.origin.x + ring->rect.size.w;
-  int bottom = ring->rect.origin.y + ring->rect.size.h;
-  for (int y = ring->rect.origin.y; y < bottom; y++) {
-    for (int x = ring->rect.origin.x; x < right; x++) {
-      GPoint point = GPoint(x, y);
-      if (!rect_ring_full_track_covers_point(ring, point)) continue;
-      bool in_dither_area = rect_ring_track_covers_point(ring, point);
-      bool in_progress = in_dither_area && rect_ring_progress_covers(ring, point);
-      GColor color = in_dither_area && !in_progress
-        ? ring_dither_color(ring, x, y) : ring->color;
-      graphics_context_set_fill_color(ctx, color);
-      graphics_fill_rect(ctx, GRect(x, y, 1, 1), 0, GCornerNone);
+  GRect inner = grect_inset(ring->rect,
+                            GEdgeInsets(ring->thickness - 1));
+  bool has_inner = inner.size.w > 4 && inner.size.h > 4;
+  int top = ring->rect.origin.y;
+  int bottom = top + ring->rect.size.h;
+  for (int y = top; y < bottom; y++) {
+    int outer_start;
+    int outer_end;
+    if (!round_rect_row_bounds(ring->rect, 8, y, &outer_start, &outer_end)) continue;
+
+    int inner_start;
+    int inner_end;
+    if (!has_inner ||
+        !round_rect_row_bounds(inner, 6, y, &inner_start, &inner_end)) {
+      draw_rect_dither_track_range(ctx, ring, y, outer_start, outer_end);
+      continue;
     }
+
+    draw_rect_dither_track_range(ctx, ring, y, outer_start, inner_start - 1);
+    draw_rect_dither_track_range(ctx, ring, y, inner_end + 1, outer_end);
   }
 }
 
@@ -568,14 +632,14 @@ void render_active_rings(GContext *ctx, GRect bounds, const ActiveTimer *active,
                          RingDitherStyle dither_style, uint8_t dither_percent,
                          uint8_t border_width,
                          time_t now, uint32_t preview_sec,
-                         uint8_t preview_color_idx, bool has_preview) {
-  RingMaskState mask;
+                         uint8_t preview_color_idx, bool has_preview,
+                         RingMaskState *mask) {
   render_rings_prepare_mask(bounds, active, active_count, settings, order, metric, dither_style,
                             dither_percent, border_width,
                             now, preview_sec,
-                            preview_color_idx, has_preview, &mask);
-  for (int i = 0; i < mask.count; i++) {
-    const RingMask *ring = &mask.rings[i];
+                            preview_color_idx, has_preview, mask);
+  for (int i = 0; i < mask->count; i++) {
+    const RingMask *ring = &mask->rings[i];
 #if defined(PBL_ROUND)
     draw_round_timer_ring(ctx, ring);
 #else

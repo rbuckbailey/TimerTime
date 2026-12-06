@@ -37,6 +37,9 @@
 #define PERSIST_KEY_PRIMARY_TINT 17
 #define PERSIST_KEY_CUSTOM_FONT_CHUNK_BASE 18
 #define PERSIST_KEY_CUSTOM_FONT_VALID 28
+#define PERSIST_KEY_IMPORTED_FONT_SIZE 29
+#define PERSIST_KEY_CLOCK_BOLD 30
+#define PERSIST_KEY_CLOCK_TONE 31
 
 #define RING_BORDER_WIDTH_MIN 1
 #define RING_BORDER_WIDTH_MAX 5
@@ -64,6 +67,11 @@ typedef enum {
   FONT_SEGMENTED_LCD = 1,
   FONT_IMPORTED = 2
 } DigitFontStyle;
+
+typedef enum {
+  CLOCK_TONE_BRIGHT = 0,
+  CLOCK_TONE_DARK
+} ClockTone;
 
 typedef enum {
   PRIMARY_TINT_WHITE = 0,
@@ -186,16 +194,20 @@ void timeline_send_pin_action(uint8_t action, uint32_t timer_id, time_t target_t
 
 // Digit & Icon Rendering
 GSize render_time_digits_size(uint32_t seconds, GSize max_size);
+GSize render_time_digits_aligned_size(uint32_t seconds, GSize max_size, uint8_t hour_digits);
 void render_time_digits(GContext *ctx, uint32_t seconds, GRect box, DigitFontStyle style, GColor color, bool real_light);
+void render_time_digits_aligned(GContext *ctx, uint32_t seconds, GRect box, DigitFontStyle style, GColor color, bool real_light, uint8_t hour_digits);
 void render_digits_set_custom_font(const uint8_t *glyph_data, size_t length);
+void render_digits_set_custom_font_size(uint8_t size_percent);
 bool render_digits_has_custom_font(void);
+void render_imported_glyph(GContext *ctx, int glyph_idx, GRect cell, GColor color, bool real_light);
 bool render_digits_custom_font_matches(const uint8_t *glyph_data, size_t length);
 uint32_t render_digits_custom_font_hash(void);
 void render_edit_pencil_icon(GContext *ctx, GPoint center, GColor color);
-void render_edge_clock(GContext *ctx, GRect bounds, EdgeClockPos pos, ClockFormat format, DigitFontStyle style, uint8_t size_percent, uint8_t border_width, ClockAlign alignment, const RingMaskState *ring_mask, bool real_light);
+void render_edge_clock(GContext *ctx, GRect bounds, EdgeClockPos pos, ClockFormat format, DigitFontStyle style, uint8_t size_percent, uint8_t border_width, ClockAlign alignment, const RingMaskState *ring_mask, bool real_light, bool bold, ClockTone tone);
 
 // Ring & Screen Rendering
-void render_active_rings(GContext *ctx, GRect bounds, const ActiveTimer *active, int active_count, const AppSettings *settings, RingOrder order, RingSortMetric metric, RingDitherStyle dither_style, uint8_t dither_percent, uint8_t border_width, time_t now, uint32_t preview_sec, uint8_t preview_color_idx, bool has_preview);
+void render_active_rings(GContext *ctx, GRect bounds, const ActiveTimer *active, int active_count, const AppSettings *settings, RingOrder order, RingSortMetric metric, RingDitherStyle dither_style, uint8_t dither_percent, uint8_t border_width, time_t now, uint32_t preview_sec, uint8_t preview_color_idx, bool has_preview, RingMaskState *mask);
 void render_rings_prepare_mask(GRect bounds, const ActiveTimer *active, int active_count, const AppSettings *settings, RingOrder order, RingSortMetric metric, RingDitherStyle dither_style, uint8_t dither_percent, uint8_t border_width, time_t now, uint32_t preview_sec, uint8_t preview_color_idx, bool has_preview, RingMaskState *mask);
 GColor render_rings_color_at_point(const RingMaskState *mask, GPoint point);
 GRect render_rings_get_inner_bounds(GRect bounds, int active_count, bool has_preview);

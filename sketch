@@ -53,8 +53,29 @@ Add a configurable option to order the ring array by Complete (%), Time Left, or
 
 Option to import TTF/OTF font glyphs for digits and :
 
-
-
-
-
 This code works well. Review the code with an eye for optimization. Consider memory use, storage use, processor use, and menu organization.
+
+It seems that secondary timer displays are centered on : instead of the actual width of the segment, as if the hidden "0" is still there. it looks off-balance. center them properly.
+
+Some imported fonts appear larger than others. Add a manual adjustment under the Import / font formatting options to increase or decrease the size by 1 at a time.
+
+Does "real light" apply to imported fonts? it would be nice if they could be rendered in color, when light is not on; and with the bright-halo affect when light is on. imported fonts seem to be always white.
+
+From the selection screen, remove the center banner "SELECT: " etc
+
+When a font has been imported, replace the menu's "Imported" label with the fonts own name.
+
+Remember its location if you can, and keep it loaded in the "import" dialog. Change the title to "Adjust Imported Font". The user may change bold/etc options without reselecting it; or they may select a new font.
+
+
+
+
+
+When timers are running the carousel should also include a "view timers" mode button ... what should its icon or label be?
+
+
+
+
+
+
+

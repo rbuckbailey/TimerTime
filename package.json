@@ -52,10 +52,18 @@
       "KEY_PRIMARY_TINT": 223,
       "KEY_CUSTOM_FONT_DATA": 224,
       "KEY_CUSTOM_FONT_CHUNK": 225,
-      "KEY_CUSTOM_FONT_HASH": 226
+      "KEY_CUSTOM_FONT_HASH": 226,
+      "KEY_CLOCK_BOLD": 227,
+      "KEY_CLOCK_TONE": 228,
+      "KEY_IMPORTED_FONT_SIZE": 229
     },
     "resources": {
-      "media": []
-    }
+"media": [
+  {
+    "type": "png",
+    "name": "IMAGE_MENU_ICON",
+    "file": "images/menu_icon.png"
+  }
+]    }
   }
 }
