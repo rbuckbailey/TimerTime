@@ -71,19 +71,12 @@ When the select button is held on a running timer, the pop-up should be round on
 
 Remove the "delete" option from the running-timer popup. Make select "pause/resume" as needed, and down "edit"
 
-
-
-
-
+When timers are running the carousel should also include and default to a "view timers" mode button ... what should its icon or label be? Brainstorm this with me before implementing
 
 On the timer selection pane, the wheel actions are reversed! But I want the wheel motion to follow the finger 1:1 by "dragging", rather than responding to "gestures". Can that be done? For example, if I drag a timer from 5 o'clock position to 12 o'clock, it should track under my finger precisely.
 
 
 
-"Swipe" actions on menus seem to fail ...
 
-When timers are running the carousel should also include and default to a "view timers" mode button ... what should its icon or label be? Brainstorm this with me before implementing.
-
-
-Let's create a GitHub repository for this and link it to "rbuckbailey/TimerTime"
+Link us and push to GitHub repo "rbuckbailey/TimerTime"
 

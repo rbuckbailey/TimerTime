@@ -92,10 +92,10 @@ static bool s_touch_ignore_next_tap = false;
 static GPoint s_touch_start_point;
 static AppTimer *s_touch_hold_timer;
 static AppTimer *s_alarm_dismiss_timer;
-static int32_t s_wheel_angle_accum = 0;
 static int32_t s_wheel_last_angle = 0;
 static int s_wheel_start_radius = 0;
 static bool s_wheel_tracking = false;
+static bool s_wheel_drag_moved = false;
 static void cancel_alarm_double_tap(void);
 #endif
 
@@ -111,6 +111,14 @@ static void alarm_flash_timeout(void *context) {
   (void)context;
   s_alarm_flash_timer = NULL;
   s_alarm_flash_active = false;
+  mark_canvas_dirty();
+}
+
+static void show_running_timers(void) {
+  if (s_active_count <= 0) return;
+  s_timer_action_menu_open = false;
+  s_timer_action_idx = -1;
+  s_screen = SCREEN_RUNNING;
   mark_canvas_dirty();
 }
 
@@ -131,6 +139,18 @@ static uint32_t get_remaining_sec(const ActiveTimer *t, time_t now) {
   if (t->is_paused) return t->paused_rem_sec;
   if (t->target_ts <= now) return 0;
   return (uint32_t)(t->target_ts - now);
+}
+
+static int select_item_count(void) {
+  return s_saved_count + 1 + (s_active_count > 0 ? 1 : 0);
+}
+
+static int select_view_timers_index(void) {
+  return s_saved_count + 1;
+}
+
+static bool select_item_is_view_timers(int index) {
+  return s_active_count > 0 && index == select_view_timers_index();
 }
 
 #define SELECT_ROTATION_INTERVAL_MS 20
@@ -189,7 +209,7 @@ static void start_select_animation(void) {
 }
 
 static void move_select_selection(int direction) {
-  int total = s_saved_count + 1;
+  int total = select_item_count();
   s_select_index = (s_select_index + direction + total) % total;
   s_select_rotation_target += (float)direction;
   start_select_animation();
@@ -500,6 +520,7 @@ static void remove_active_timer(int idx) {
   }
   storage_save_all(&s_settings, s_saved, s_saved_count, s_active, s_active_count);
   storage_schedule_next_wakeup(s_active, s_active_count);
+  mark_canvas_dirty();
 }
 
 static void open_creator_new(void) {
@@ -573,7 +594,7 @@ static void format_short_label(uint32_t sec, char *buf, size_t len) {
   }
 }
 
-#define SELECT_LABEL_MAX (MAX_SAVED_TIMERS + 1)
+#define SELECT_LABEL_MAX (MAX_SAVED_TIMERS + 2)
 #define SELECT_LABEL_GAP 0
 
 typedef struct {
@@ -582,12 +603,14 @@ typedef struct {
   GSize pieces[16];
   GColor color;
   int half_diagonal;
+  bool view_timers;
 } SelectLabel;
 
 typedef struct {
   bool valid;
   bool imported_font;
   bool all_labels_fit;
+  bool has_view_timers;
   int safe_radius;
   int total_items;
   int selected;
@@ -631,6 +654,7 @@ static bool select_labels_fit(const SelectLabel *labels, int total_items, int ra
 }
 
 static GSize measure_select_label(SelectLabel *label, GFont font, bool imported_font) {
+  if (label->view_timers) return GSize(24, 18);
   GRect measure_box = GRect(0, 0, 300, 64);
   GSize digit_size = graphics_text_layout_get_content_size(
     "0", font, measure_box, GTextOverflowModeFill, GTextAlignmentCenter);
@@ -735,6 +759,26 @@ static void choose_select_label_visibility(int total_items, int selected, int ri
 static void draw_select_label(GContext *ctx, const SelectLabel *label, GFont font,
                               GRect box, GColor color, bool imported_font,
                               bool real_light) {
+  if (label->view_timers) {
+    int center_x = box.origin.x + box.size.w / 2;
+    int center_y = box.origin.y + box.size.h / 2;
+    graphics_context_set_stroke_color(ctx, color);
+    graphics_draw_line(ctx, GPoint(center_x - 10, center_y),
+                       GPoint(center_x, center_y - 6));
+    graphics_draw_line(ctx, GPoint(center_x, center_y - 6),
+                       GPoint(center_x + 10, center_y));
+    graphics_draw_line(ctx, GPoint(center_x - 10, center_y),
+                       GPoint(center_x, center_y + 6));
+    graphics_draw_line(ctx, GPoint(center_x, center_y + 6),
+                       GPoint(center_x + 10, center_y));
+    graphics_draw_circle(ctx, GPoint(center_x, center_y), 4);
+    graphics_draw_line(ctx, GPoint(center_x, center_y),
+                       GPoint(center_x, center_y - 3));
+    graphics_draw_line(ctx, GPoint(center_x, center_y),
+                       GPoint(center_x + 2, center_y + 1));
+    return;
+  }
+
   bool has_imported_digit = false;
   if (imported_font) {
     for (int i = 0; label->text[i]; i++) {
@@ -810,12 +854,13 @@ static void draw_select_screen(GContext *ctx, GRect bounds) {
   int min_dimension = inner_bounds.size.w < inner_bounds.size.h
     ? inner_bounds.size.w : inner_bounds.size.h;
   int safe_radius = min_dimension / 2;
-  int total_items = s_saved_count + 1;
+  int total_items = select_item_count();
   bool imported_font = s_settings.font_style == FONT_IMPORTED &&
     render_digits_has_custom_font();
   SelectLayoutCache *layout = &s_select_layout;
   bool layout_changed = !layout->valid || layout->safe_radius != safe_radius ||
     layout->total_items != total_items ||
+    layout->has_view_timers != (s_active_count > 0) ||
     layout->imported_font != imported_font;
   if (!layout_changed) {
     for (int i = 0; i < s_saved_count; i++) {
@@ -829,11 +874,15 @@ static void draw_select_screen(GContext *ctx, GRect bounds) {
   if (layout_changed) {
     layout->safe_radius = safe_radius;
     layout->total_items = total_items;
+    layout->has_view_timers = s_active_count > 0;
     layout->selected = s_select_index;
     layout->imported_font = imported_font;
     for (int i = 0; i < total_items; i++) {
+      layout->labels[i].view_timers = select_item_is_view_timers(i);
       if (i == 0) {
         snprintf(layout->labels[i].text, sizeof(layout->labels[i].text), "+");
+      } else if (layout->labels[i].view_timers) {
+        layout->labels[i].text[0] = '\0';
       } else {
         SavedTimer *timer = &s_saved[i - 1];
         format_short_label(timer->duration_sec, layout->labels[i].text,
@@ -854,7 +903,7 @@ static void draw_select_screen(GContext *ctx, GRect bounds) {
   }
 
   for (int i = 0; i < total_items; i++) {
-    if (i == 0) {
+    if (i == 0 || layout->labels[i].view_timers) {
       layout->labels[i].color = GColorWhite;
     } else {
       layout->labels[i].color = palette_get_color(&s_settings, s_saved[i - 1].color_idx);
@@ -1403,7 +1452,7 @@ static void draw_running_screen(GContext *ctx, GRect bounds, time_t now) {
     }
     char menu_text[64];
 #if defined(PBL_TOUCH)
-    snprintf(menu_text, sizeof(menu_text), "UP/Tap: Cancel\nSEL/Tap: %s\nDOWN/Tap: Edit",
+    snprintf(menu_text, sizeof(menu_text), "Swipe up: Cancel\nTap: %s\nSwipe down: Edit",
              pause_resume);
 #else
     snprintf(menu_text, sizeof(menu_text), "UP: Cancel\nSEL: %s\nDOWN: Edit",
@@ -1694,7 +1743,9 @@ static void select_click_handler(ClickRecognizerRef recognizer, void *context) {
       return;
     } else if (s_select_index == 0) {
       open_creator_new();
-    } else {
+    } else if (select_item_is_view_timers(s_select_index)) {
+      show_running_timers();
+    } else if (s_select_index > 0 && s_select_index <= s_saved_count) {
       SavedTimer preset = s_saved[s_select_index - 1];
       start_timer_instance(preset.duration_sec, preset.color_idx, false);
     }
@@ -1748,7 +1799,8 @@ static void select_long_click_handler(ClickRecognizerRef recognizer, void *conte
     s_color_flash_ticks = 3;
     vibes_short_pulse();
     mark_canvas_dirty();
-  } else if (s_screen == SCREEN_SELECT && s_select_index > 0) {
+  } else if (s_screen == SCREEN_SELECT &&
+             s_select_index > 0 && s_select_index <= s_saved_count) {
     stop_select_animation(true);
     s_select_action_menu_open = true;
     vibes_short_pulse();
@@ -1787,7 +1839,8 @@ static void back_click_handler(ClickRecognizerRef recognizer, void *context) {
       s_timer_action_idx = -1;
     } else {
       // Return to Timer Select without stopping running timers
-      s_select_index = 0;
+      s_select_index = s_active_count > 0
+        ? select_view_timers_index() : 0;
       s_screen = SCREEN_SELECT;
       s_select_action_menu_open = false;
       sync_select_rotation();
@@ -1880,7 +1933,7 @@ static int touch_select_index_at_point(GPoint point) {
     s_select_rotation;
   int selected = ((int)floorf(item + 0.5f)) % s_select_layout.total_items;
   if (selected < 0) selected += s_select_layout.total_items;
-  if (selected > s_saved_count || !s_select_layout.visible[selected]) return -1;
+  if (!s_select_layout.visible[selected]) return -1;
   return selected;
 }
 
@@ -1986,7 +2039,8 @@ static void handle_touch_tap(GPoint point) {
     s_select_index = index;
     sync_select_rotation();
     if (index == 0) open_creator_new();
-    else {
+    else if (select_item_is_view_timers(index)) show_running_timers();
+    else if (index > 0 && index <= s_saved_count) {
       SavedTimer preset = s_saved[index - 1];
       start_timer_instance(preset.duration_sec, preset.color_idx, false);
     }
@@ -2067,7 +2121,7 @@ static void handle_touch_long_press(GPoint point) {
   if (s_alarm_ringing) return;
   if (s_screen == SCREEN_SELECT) {
     int index = touch_select_index_at_point(point);
-    if (index > 0) {
+    if (index > 0 && index <= s_saved_count) {
       s_select_index = index;
       sync_select_rotation();
       s_select_action_menu_open = true;
@@ -2108,8 +2162,8 @@ static void touch_service_handler(const TouchEvent *event, void *context) {
     s_touch_ignore_next_tap = false;
     s_touch_long_press_fired = false;
     s_touch_start_point = GPoint(event->x, event->y);
-    s_wheel_angle_accum = 0;
     s_wheel_tracking = false;
+    s_wheel_drag_moved = false;
     if (!s_touch_is_down) return;
     s_touch_hold_timer = app_timer_register(TOUCH_LONG_PRESS_MS,
                                              touch_hold_timeout, NULL);
@@ -2122,8 +2176,13 @@ static void touch_service_handler(const TouchEvent *event, void *context) {
       s_wheel_start_radius = touch_distance(s_touch_start_point, center);
       int radius_delta = s_wheel_start_radius - s_select_layout.ring_radius;
       if (radius_delta < 0) radius_delta = -radius_delta;
-      s_wheel_tracking = radius_delta <= 35 && s_wheel_start_radius >= 25;
-      if (s_wheel_tracking) s_wheel_last_angle = touch_point_angle(s_touch_start_point);
+      s_wheel_tracking = s_select_layout.total_items > 1 &&
+        radius_delta <= 35 && s_wheel_start_radius >= 25;
+      if (s_wheel_tracking) {
+        stop_select_animation(false);
+        s_select_rotation_target = s_select_rotation;
+        s_wheel_last_angle = touch_point_angle(s_touch_start_point);
+      }
     }
     return;
   }
@@ -2146,16 +2205,19 @@ static void touch_service_handler(const TouchEvent *event, void *context) {
         int32_t delta = angle - s_wheel_last_angle;
         if (delta > TRIG_MAX_ANGLE / 2) delta -= TRIG_MAX_ANGLE;
         else if (delta < -TRIG_MAX_ANGLE / 2) delta += TRIG_MAX_ANGLE;
-        s_wheel_angle_accum += delta;
         s_wheel_last_angle = angle;
-        int32_t step = TRIG_MAX_ANGLE / s_select_layout.total_items;
-        while (step > 0 && s_wheel_angle_accum >= step) {
-          move_select_selection(1);
-          s_wheel_angle_accum -= step;
-        }
-        while (step > 0 && s_wheel_angle_accum <= -step) {
-          move_select_selection(-1);
-          s_wheel_angle_accum += step;
+        if (delta != 0) {
+          s_select_rotation -= (float)delta * s_select_layout.total_items /
+            (float)TRIG_MAX_ANGLE;
+          s_select_rotation_target = s_select_rotation;
+          s_select_rotation_velocity = 0.0f;
+          int selected = (int)floorf(s_select_rotation + 0.5f);
+          selected %= s_select_layout.total_items;
+          if (selected < 0) selected += s_select_layout.total_items;
+          s_select_index = selected;
+          s_wheel_drag_moved = true;
+          s_touch_ignore_next_tap = true;
+          mark_animation_frame_dirty();
         }
       } else {
         s_wheel_tracking = false;
@@ -2172,6 +2234,25 @@ static void touch_service_handler(const TouchEvent *event, void *context) {
     if (s_touch_non_navigational) s_touch_ignore_next_tap = true;
     s_touch_is_down = false;
     s_wheel_tracking = false;
+    if (s_wheel_drag_moved && s_screen == SCREEN_SELECT &&
+        !s_select_action_menu_open) {
+      int total = select_item_count();
+      int selected = (int)floorf(s_select_rotation + 0.5f);
+      selected %= total;
+      if (selected < 0) selected += total;
+      s_select_index = selected;
+      float target = (float)selected;
+      while (target - s_select_rotation > total / 2.0f) target -= total;
+      while (target - s_select_rotation < -total / 2.0f) target += total;
+      s_select_rotation_target = target;
+      s_touch_ignore_next_tap = true;
+      if (fabsf(target - s_select_rotation) > 0.005f) {
+        start_select_animation();
+      } else {
+        s_select_rotation = target;
+        mark_animation_frame_dirty();
+      }
+    }
   }
 }
 
@@ -2202,9 +2283,14 @@ static void touch_swipe_recognizer_handler(const Recognizer *recognizer,
   }
   if (s_screen == SCREEN_SELECT || s_creator_palette_open) return;
   if (s_screen == SCREEN_RUNNING) {
-    if (s_timer_action_menu_open) return;
-    if (direction == SwipeDirection_Up) up_click_handler(NULL, NULL);
-    else if (direction == SwipeDirection_Down) down_click_handler(NULL, NULL);
+    if (s_timer_action_menu_open) {
+      if (direction == SwipeDirection_Up) handle_timer_action_tap(0);
+      else if (direction == SwipeDirection_Down) handle_timer_action_tap(2);
+    } else if (direction == SwipeDirection_Up) {
+      up_click_handler(NULL, NULL);
+    } else if (direction == SwipeDirection_Down) {
+      down_click_handler(NULL, NULL);
+    }
     return;
   }
   if (s_screen == SCREEN_CREATOR) {
