@@ -67,19 +67,23 @@ When a font has been imported, replace the menu's "Imported" label with the font
 
 Remember its location if you can, and keep it loaded in the "import" dialog. Change the title to "Adjust Imported Font". The user may change bold/etc options without reselecting it; or they may select a new font.
 
+When the select button is held on a running timer, the pop-up should be round on a round device, and rounded-square on a square device! All pop-up shapes should match the device, verify this.
+
+Remove the "delete" option from the running-timer popup. Make select "pause/resume" as needed, and down "edit"
 
 
 
 
 
 
-When the select button is held on a running timer, the pop-up should be round on a round device, and rounded-square on a square device! Remove the "delete" option from the running-timer popup.
+On the timer selection pane, the wheel actions are reversed! But I want the wheel motion to follow the finger 1:1 by "dragging", rather than responding to "gestures". Can that be done? For example, if I drag a timer from 5 o'clock position to 12 o'clock, it should track under my finger precisely.
 
 
 
-On the timer selection pane, I want the wheel motion to be 1:1. If I drag a timer from 5 o'clock position to 12 o'clock, it should track under my finger precisely.
-
+"Swipe" actions on menus seem to fail ...
 
 When timers are running the carousel should also include and default to a "view timers" mode button ... what should its icon or label be? Brainstorm this with me before implementing.
 
+
+Let's create a GitHub repository for this and link it to "rbuckbailey/TimerTime"
 

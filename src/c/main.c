@@ -319,18 +319,6 @@ static void clear_active_preset_references(uint32_t duration_sec) {
   }
 }
 
-static void delete_saved_preset_for_active_timer(const ActiveTimer *timer) {
-  uint32_t duration_sec = timer->preset_duration_sec;
-  if (duration_sec == 0) return;
-  for (int i = 0; i < s_saved_count; i++) {
-    if (s_saved[i].duration_sec == duration_sec) {
-      remove_saved_preset_at(i);
-      clear_active_preset_references(duration_sec);
-      return;
-    }
-  }
-}
-
 static void save_edited_saved_preset(int preset_idx, uint32_t sec, uint8_t color_idx) {
   if (preset_idx < 0 || preset_idx >= s_saved_count || sec == 0) return;
   uint32_t previous_duration = s_saved[preset_idx].duration_sec;
@@ -793,6 +781,29 @@ static void draw_select_label(GContext *ctx, const SelectLabel *label, GFont fon
   }
 }
 
+static void draw_device_popup_shape(GContext *ctx, GRect bounds, GColor fill,
+                                    GColor outline, int corner_radius,
+                                    bool draw_outline) {
+#if defined(PBL_ROUND)
+  GPoint center = grect_center_point(&bounds);
+  int radius = (bounds.size.w < bounds.size.h
+    ? bounds.size.w : bounds.size.h) / 2;
+  graphics_context_set_fill_color(ctx, fill);
+  graphics_fill_circle(ctx, center, radius);
+  if (draw_outline) {
+    graphics_context_set_stroke_color(ctx, outline);
+    graphics_draw_circle(ctx, center, radius);
+  }
+#else
+  graphics_context_set_fill_color(ctx, fill);
+  graphics_fill_rect(ctx, bounds, corner_radius, GCornersAll);
+  if (draw_outline) {
+    graphics_context_set_stroke_color(ctx, outline);
+    graphics_draw_round_rect(ctx, bounds, corner_radius);
+  }
+#endif
+}
+
 static void draw_select_screen(GContext *ctx, GRect bounds) {
   GPoint center = grect_center_point(&bounds);
   GRect inner_bounds = render_rings_get_inner_bounds(bounds, s_active_count, false);
@@ -882,10 +893,10 @@ static void draw_select_screen(GContext *ctx, GRect bounds) {
     int menu_radius = safe_radius - 2;
     if (menu_radius > 34) menu_radius = 34;
     if (menu_radius < 1) menu_radius = 1;
-    graphics_context_set_fill_color(ctx, GColorDarkGray);
-    graphics_fill_circle(ctx, center, menu_radius);
-    graphics_context_set_stroke_color(ctx, GColorWhite);
-    graphics_draw_circle(ctx, center, menu_radius);
+    GRect menu = GRect(center.x - menu_radius, center.y - menu_radius,
+                       menu_radius * 2, menu_radius * 2);
+    draw_device_popup_shape(ctx, menu, GColorDarkGray, GColorWhite,
+                            menu_radius / 4, true);
     graphics_context_set_text_color(ctx, GColorWhite);
     int menu_text_width = menu_radius * 2 - 4;
     graphics_draw_text(ctx, "EDIT ^", font_popup,
@@ -907,6 +918,7 @@ typedef struct {
 typedef struct {
   GPoint center;
   int radius;
+  int outline_width;
 } PaletteSwatch;
 
 static int build_palette_swatches(GRect bounds, PaletteSwatch *swatches) {
@@ -1055,12 +1067,19 @@ static int build_palette_swatches(GRect bounds, PaletteSwatch *swatches) {
 #endif
 
   GPoint origin = grect_center_point(&bounds);
-  int swatch_radius = (int)floorf(scale * min_spacing / 2.0f);
+  int max_swatch_radius = (int)floorf(scale * min_spacing / 2.0f);
+  if (max_swatch_radius < 1) max_swatch_radius = 1;
+  int padding = max_swatch_radius / 16;
+  if (max_swatch_radius >= 6 && padding < 1) padding = 1;
+  int swatch_radius = max_swatch_radius - padding;
   if (swatch_radius < 1) swatch_radius = 1;
+  int outline_width = swatch_radius / 12;
+  if (outline_width < 1) outline_width = 1;
   for (int i = 0; i < count; i++) {
     swatches[i].center = GPoint(origin.x + (int)roundf(points[i].x * scale),
                                 origin.y + (int)roundf(points[i].y * scale));
     swatches[i].radius = swatch_radius;
+    swatches[i].outline_width = outline_width;
   }
   return count;
 }
@@ -1080,13 +1099,21 @@ static void draw_creator_palette(GContext *ctx, GRect bounds) {
   PaletteSwatch swatches[PALETTE_SIZE];
   int count = build_palette_swatches(bounds, swatches);
   for (int i = 0; i < count; i++) {
+    bool selected = s_settings.palette_order[i] == s_edit_color_idx;
+    int outline_width = swatches[i].outline_width;
+    if (selected && swatches[i].radius >= 16) {
+      int selected_outline_width = swatches[i].radius / 8;
+      if (selected_outline_width > outline_width) {
+        outline_width = selected_outline_width;
+      }
+    }
+    int inner_radius = swatches[i].radius - outline_width;
+    if (inner_radius < 0) inner_radius = 0;
+    graphics_context_set_fill_color(ctx, GColorWhite);
+    graphics_fill_circle(ctx, swatches[i].center, swatches[i].radius);
     graphics_context_set_fill_color(ctx, palette_get_color(
       &s_settings, s_settings.palette_order[i]));
-    graphics_fill_circle(ctx, swatches[i].center, swatches[i].radius);
-    if (s_settings.palette_order[i] == s_edit_color_idx) {
-      graphics_context_set_stroke_color(ctx, GColorWhite);
-      graphics_draw_circle(ctx, swatches[i].center, swatches[i].radius);
-    }
+    graphics_fill_circle(ctx, swatches[i].center, inner_radius);
   }
 }
 
@@ -1130,40 +1157,23 @@ static void draw_creator_screen(GContext *ctx, GRect bounds) {
 
   // Color / Hint / Overlays
   if (s_show_zero_warning) {
-    graphics_context_set_fill_color(ctx, GColorBulgarianRose);
-    graphics_fill_rect(ctx, GRect(center.x - 56, center.y + 18, 112, 22), 4, GCornersAll);
+    GRect warning = GRect(center.x - 48, center.y - 48, 96, 96);
+    draw_device_popup_shape(ctx, warning, GColorBulgarianRose, GColorWhite, 16, true);
     graphics_context_set_text_color(ctx, GColorWhite);
-    graphics_draw_text(ctx, "Set time > 0s!", font_lbl, GRect(center.x - 54, center.y + 19, 108, 20),
+    graphics_draw_text(ctx, "Set time > 0s!", font_lbl, GRect(center.x - 44, center.y - 9, 88, 18),
                        GTextOverflowModeFill, GTextAlignmentCenter, NULL);
   } else if (s_prompt_save_or_once) {
-#if defined(PBL_ROUND)
-    int popup_radius = 56;
-    graphics_context_set_fill_color(ctx, GColorDarkGray);
-    graphics_fill_circle(ctx, center, popup_radius);
-    graphics_context_set_stroke_color(ctx, active_col);
-    graphics_draw_circle(ctx, center, popup_radius);
+    GRect popup = GRect(center.x - 56, center.y - 56, 112, 112);
+    draw_device_popup_shape(ctx, popup, GColorDarkGray, active_col, 18, true);
     graphics_context_set_text_color(ctx, GColorWhite);
 #if defined(PBL_TOUCH)
-    graphics_draw_text(ctx, "Tap or SEL: Save+Run\nTap or DOWN: Once Only",
+    const char *prompt = "Tap/SEL: Save+Run\nTap/DOWN: Once";
 #else
-    graphics_draw_text(ctx, "UP/SEL: Save+Run\nDOWN: Once Only",
+    const char *prompt = "UP/SEL: Save+Run\nDOWN: Once Only";
 #endif
-                       fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                       GRect(center.x - 54, center.y - 18, 108, 36),
+    graphics_draw_text(ctx, prompt, fonts_get_system_font(FONT_KEY_GOTHIC_14),
+                       GRect(center.x - 50, center.y - 20, 100, 40),
                        GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
-#else
-    graphics_context_set_fill_color(ctx, GColorDarkGray);
-    graphics_fill_rect(ctx, GRect(center.x - 62, center.y - 28, 124, 58), 6, GCornersAll);
-    graphics_context_set_stroke_color(ctx, active_col);
-    graphics_draw_round_rect(ctx, GRect(center.x - 62, center.y - 28, 124, 58), 6);
-    graphics_context_set_text_color(ctx, GColorWhite);
-#if defined(PBL_TOUCH)
-    graphics_draw_text(ctx, "Tap or SEL: Save+Run\nTap or DOWN: Once Only", font_lbl,
-#else
-    graphics_draw_text(ctx, "UP/SEL: Save+Run\nDOWN: Once Only", font_lbl,
-#endif
-                       GRect(center.x - 58, center.y - 22, 116, 46), GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
-#endif
   } else {
     char hint[32];
     if (s_color_flash_ticks > 0) {
@@ -1223,6 +1233,10 @@ static GColor get_primary_tint_color(void) {
     case PRIMARY_TINT_WHITE:
     default: return GColorWhite;
   }
+}
+
+static GRect running_action_menu_bounds(GPoint center) {
+  return GRect(center.x - 58, center.y - 58, 116, 116);
 }
 
 static void draw_running_screen(GContext *ctx, GRect bounds, time_t now) {
@@ -1379,16 +1393,25 @@ static void draw_running_screen(GContext *ctx, GRect bounds, time_t now) {
 
   // 3. Running Timer Action Menu
   if (s_timer_action_menu_open) {
-    GRect modal = GRect(center.x - 58, center.y - 34, 116, 68);
-    graphics_context_set_fill_color(ctx, GColorBlack);
-    graphics_fill_rect(ctx, modal, 6, GCornersAll);
-    graphics_context_set_stroke_color(ctx, GColorWhite);
-    graphics_draw_round_rect(ctx, modal, 6);
-
+    GRect modal = running_action_menu_bounds(center);
+    draw_device_popup_shape(ctx, modal, GColorBlack, GColorWhite, 18, true);
     graphics_context_set_text_color(ctx, GColorWhite);
-    graphics_draw_text(ctx, "UP/Tap: Cancel\nSEL/Tap: Edit\nDOWN/Tap: Delete",
-                       fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                       GRect(modal.origin.x + 4, modal.origin.y + 6, modal.size.w - 8, modal.size.h - 10),
+    const char *pause_resume = "Pause";
+    if (s_timer_action_idx >= 0 && s_timer_action_idx < s_active_count &&
+        s_active[s_timer_action_idx].is_paused) {
+      pause_resume = "Resume";
+    }
+    char menu_text[64];
+#if defined(PBL_TOUCH)
+    snprintf(menu_text, sizeof(menu_text), "UP/Tap: Cancel\nSEL/Tap: %s\nDOWN/Tap: Edit",
+             pause_resume);
+#else
+    snprintf(menu_text, sizeof(menu_text), "UP: Cancel\nSEL: %s\nDOWN: Edit",
+             pause_resume);
+#endif
+    graphics_draw_text(ctx, menu_text, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+                       GRect(modal.origin.x + 6, center.y - 30,
+                             modal.size.w - 12, 60),
                        GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
   }
 }
@@ -1473,8 +1496,10 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
 
   if (s_alarm_ringing) {
     GPoint center = grect_center_point(&bounds);
-    graphics_context_set_fill_color(ctx, palette_get_color(&s_settings, s_alarm_color_idx));
-    graphics_fill_circle(ctx, center, 58);
+    GRect popup = GRect(center.x - 58, center.y - 58, 116, 116);
+    draw_device_popup_shape(ctx, popup,
+                            palette_get_color(&s_settings, s_alarm_color_idx),
+                            GColorBlack, 18, false);
     graphics_context_set_text_color(ctx, GColorBlack);
 #if defined(PBL_TOUCH)
     graphics_draw_text(ctx, "Swipe up / tap\nRepeat",
@@ -1645,11 +1670,13 @@ static void down_click_handler(ClickRecognizerRef recognizer, void *context) {
     else if (s_creator_field == CREATOR_FIELD_SECONDS) s_edit_seconds = (s_edit_seconds + 59) % 60;
   } else if (s_screen == SCREEN_RUNNING) {
     if (s_timer_action_menu_open) {
-      // DOWN = Delete timer and its matching saved preset, if present
+      // DOWN edits the selected running timer.
       int idx = s_timer_action_idx >= 0 ? s_timer_action_idx :
         get_featured_active_index(time(NULL));
-      delete_saved_preset_for_active_timer(&s_active[idx]);
-      remove_active_timer(idx);
+      s_timer_action_menu_open = false;
+      s_timer_action_idx = -1;
+      open_creator_edit_active(idx);
+      return;
     } else if (s_active_count > 1) {
       move_featured_timer(1, time(NULL));
     }
@@ -1699,12 +1726,12 @@ static void select_click_handler(ClickRecognizerRef recognizer, void *context) {
     }
   } else if (s_screen == SCREEN_RUNNING) {
     if (s_timer_action_menu_open) {
-      // SELECT in the action menu edits only the active timer
+      // SELECT pauses or resumes the selected running timer.
       int idx = s_timer_action_idx >= 0 ? s_timer_action_idx :
         get_featured_active_index(time(NULL));
       s_timer_action_menu_open = false;
       s_timer_action_idx = -1;
-      open_creator_edit_active(idx);
+      toggle_active_timer(idx);
     } else {
       toggle_active_timer(get_featured_active_index(time(NULL)));
     }
@@ -1793,6 +1820,32 @@ static void click_config_provider(void *context) {
 static bool touch_point_in_rect(GPoint point, GRect rect) {
   return point.x >= rect.origin.x && point.x < rect.origin.x + rect.size.w &&
     point.y >= rect.origin.y && point.y < rect.origin.y + rect.size.h;
+}
+
+static bool touch_point_in_device_popup(GPoint point, GRect bounds,
+                                        int corner_radius) {
+#if defined(PBL_ROUND)
+  GPoint center = grect_center_point(&bounds);
+  int radius = (bounds.size.w < bounds.size.h
+    ? bounds.size.w : bounds.size.h) / 2;
+  int dx = point.x - center.x;
+  int dy = point.y - center.y;
+  return dx * dx + dy * dy <= radius * radius;
+#else
+  if (!touch_point_in_rect(point, bounds)) return false;
+  int half_width = bounds.size.w / 2;
+  int half_height = bounds.size.h / 2;
+  int dx = point.x - (bounds.origin.x + half_width);
+  int dy = point.y - (bounds.origin.y + half_height);
+  if (dx < 0) dx = -dx;
+  if (dy < 0) dy = -dy;
+  if (dx <= half_width - corner_radius ||
+      dy <= half_height - corner_radius) return true;
+  int corner_x = dx - (half_width - corner_radius);
+  int corner_y = dy - (half_height - corner_radius);
+  return corner_x * corner_x + corner_y * corner_y <=
+    corner_radius * corner_radius;
+#endif
 }
 
 static GPoint touch_screen_center(void) {
@@ -1890,12 +1943,12 @@ static void handle_timer_action_tap(int action) {
 static void handle_touch_tap(GPoint point) {
   GPoint center = touch_screen_center();
   if (s_alarm_ringing) {
-    int dx = point.x - center.x;
-    int dy = point.y - center.y;
-    if (dx * dx + dy * dy > 58 * 58) {
+    GRect popup = GRect(center.x - 58, center.y - 58, 116, 116);
+    if (!touch_point_in_device_popup(point, popup, 18)) {
       cancel_alarm_double_tap();
       return;
     }
+    int dy = point.y - center.y;
     if (dy < -18) {
       cancel_alarm_double_tap();
       repeat_alarm_timer();
@@ -1910,12 +1963,12 @@ static void handle_touch_tap(GPoint point) {
 
   if (s_screen == SCREEN_SELECT) {
     if (s_select_action_menu_open) {
-      int dx = point.x - center.x;
-      int dy = point.y - center.y;
       int menu_radius = s_select_layout.safe_radius - 2;
       if (menu_radius > 34) menu_radius = 34;
       if (menu_radius < 1) menu_radius = 1;
-      if (dx * dx + dy * dy > menu_radius * menu_radius) {
+      GRect menu = GRect(center.x - menu_radius, center.y - menu_radius,
+                         menu_radius * 2, menu_radius * 2);
+      if (!touch_point_in_device_popup(point, menu, menu_radius / 4)) {
         s_select_action_menu_open = false;
         mark_canvas_dirty();
       } else if (s_select_index > 0 && point.y < center.y) {
@@ -1955,8 +2008,8 @@ static void handle_touch_tap(GPoint point) {
       return;
     }
     if (s_prompt_save_or_once) {
-      if (point.x < center.x - 60 || point.x > center.x + 60 ||
-          point.y < center.y - 30 || point.y > center.y + 30) return;
+      GRect popup = GRect(center.x - 56, center.y - 56, 112, 112);
+      if (!touch_point_in_device_popup(point, popup, 18)) return;
       if (point.y < center.y) save_and_run_creator_timer();
       else {
         uint32_t duration = (uint32_t)(s_edit_hours * 3600 +
@@ -1985,14 +2038,14 @@ static void handle_touch_tap(GPoint point) {
 
   if (s_screen == SCREEN_RUNNING) {
     if (s_timer_action_menu_open) {
-      if (point.x < center.x - 58 || point.x > center.x + 58 ||
-          point.y < center.y - 34 || point.y > center.y + 34) {
+      GRect popup = running_action_menu_bounds(center);
+      if (!touch_point_in_device_popup(point, popup, 18)) {
         s_timer_action_menu_open = false;
         s_timer_action_idx = -1;
         mark_canvas_dirty();
-      } else if (point.y < center.y - 11) {
+      } else if (point.y < center.y - popup.size.h / 6) {
         handle_timer_action_tap(0);
-      } else if (point.y < center.y + 11) {
+      } else if (point.y < center.y + popup.size.h / 6) {
         handle_timer_action_tap(1);
       } else {
         handle_timer_action_tap(2);
