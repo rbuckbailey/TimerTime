@@ -2,7 +2,13 @@
 #include <math.h>
 
 // 5x9 Dot-Matrix Glyph Bitmaps (each row is 5 bits, MSB on left)
-static const uint8_t DOT_DIGITS[11][9] = {
+#define GLYPH_COLON 10
+#define GLYPH_H 11
+#define GLYPH_M 12
+#define GLYPH_S 13
+#define GLYPH_PLUS 14
+
+static const uint8_t DOT_DIGITS[15][9] = {
   {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x11, 0x11, 0x0E}, // 0
   {0x04, 0x0C, 0x14, 0x04, 0x04, 0x04, 0x04, 0x04, 0x1F}, // 1
   {0x0E, 0x11, 0x01, 0x01, 0x06, 0x08, 0x10, 0x10, 0x1F}, // 2
@@ -13,7 +19,11 @@ static const uint8_t DOT_DIGITS[11][9] = {
   {0x1F, 0x01, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08, 0x08}, // 7
   {0x0E, 0x11, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x11, 0x0E}, // 8
   {0x0E, 0x11, 0x11, 0x11, 0x0F, 0x01, 0x01, 0x02, 0x0C}, // 9
-  {0x00, 0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00, 0x00}  // : (index 10)
+  {0x00, 0x00, 0x0C, 0x0C, 0x00, 0x0C, 0x0C, 0x00, 0x00}, // : (index 10)
+  {0x10, 0x10, 0x10, 0x10, 0x1E, 0x11, 0x11, 0x11, 0x11}, // h (index 11)
+  {0x00, 0x00, 0x00, 0x00, 0x0A, 0x15, 0x15, 0x15, 0x15}, // m (index 12)
+  {0x00, 0x00, 0x00, 0x00, 0x0F, 0x10, 0x0E, 0x01, 0x1E}, // s (index 13)
+  {0x00, 0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00, 0x00}  // + (index 14)
 };
 
 // 7-Segment bitmask: bit0=A(top), bit1=B(TR), bit2=C(BR), bit3=D(bot), bit4=E(BL), bit5=F(TL), bit6=G(mid)
@@ -273,10 +283,92 @@ static void draw_dot_glyph(GContext *ctx, int glyph_idx, GRect cell, GColor colo
   }
 }
 
+static void draw_lcd_segment_with_light(GContext *ctx, GRect rect, bool horizontal,
+                                        GColor color, const RingMaskState *ring_mask,
+                                        bool unlit, bool real_light) {
+  draw_lcd_segment(ctx, rect, horizontal, color, ring_mask, unlit, real_light, false);
+  if (real_light && !unlit) {
+    GRect core = rect;
+    if (horizontal) {
+      if (core.size.w > 2) {
+        core.origin.x++;
+        core.size.w -= 2;
+      }
+      core.origin.y += core.size.h / 2;
+      core.size.h = 1;
+    } else {
+      if (core.size.h > 2) {
+        core.origin.y++;
+        core.size.h -= 2;
+      }
+      core.origin.x += core.size.w / 2;
+      core.size.w = 1;
+    }
+    draw_lcd_segment(ctx, core, horizontal, GColorWhite, ring_mask, false, true, true);
+  }
+}
+
+static void draw_lcd_7seg_mask(GContext *ctx, uint8_t mask, GRect cell, GColor color,
+                               const RingMaskState *ring_mask, bool real_light,
+                               int weight, bool lit_only, int base_t, int gap,
+                               bool bold_one) {
+  int w = cell.size.w;
+  int h = cell.size.h;
+  int x = cell.origin.x;
+  int y = cell.origin.y;
+  int half_h = h / 2;
+  int horizontal_x = x + base_t + gap;
+  int horizontal_w = w - 2 * (base_t + gap);
+  int middle_y = y + half_h;
+  int upper_y = y + base_t + gap;
+  int upper_h = middle_y - base_t / 2 - gap - upper_y;
+  int lower_y = middle_y + base_t / 2 + gap;
+  int lower_h = y + h - base_t - gap - lower_y;
+  GRect segments[7] = {
+    GRect(horizontal_x, y, horizontal_w, base_t),
+    GRect(x + w - base_t, upper_y, base_t, upper_h),
+    GRect(x + w - base_t, lower_y, base_t, lower_h),
+    GRect(horizontal_x, y + h - base_t, horizontal_w, base_t),
+    GRect(x, lower_y, base_t, lower_h),
+    GRect(x, upper_y, base_t, upper_h),
+    GRect(horizontal_x, middle_y - base_t / 2, horizontal_w, base_t)
+  };
+  // Keep the 1's narrow bars distinct after bolding.
+  if (bold_one && weight > 0) {
+    segments[1].size.h += 2;
+    segments[2].origin.y -= 2;
+    segments[2].size.h += 2;
+  }
+  if (weight > 0) {
+    segments[0].size.h += weight;
+    segments[1].origin.x -= weight;
+    segments[1].size.w += weight;
+    segments[2].origin.x -= weight;
+    segments[2].size.w += weight;
+    segments[3].origin.y -= weight;
+    segments[3].size.h += weight;
+    segments[4].size.w += weight;
+    segments[5].size.w += weight;
+    segments[6].origin.y -= weight / 2;
+    segments[6].size.h += weight;
+  }
+  static const bool horizontal[7] = {
+    true, false, false, true, false, false, true
+  };
+
+  for (int i = 0; i < 7; i++) {
+    bool unlit = (mask & (1 << i)) == 0;
+    if (lit_only && unlit) continue;
+    if (unlit && real_light && !ring_mask) continue;
+    draw_lcd_segment_with_light(ctx, segments[i], horizontal[i], color, ring_mask,
+                                unlit, real_light);
+  }
+}
+
 static void draw_lcd_glyph(GContext *ctx, int glyph_idx, GRect cell, GColor color,
                            const RingMaskState *ring_mask, bool real_light, int weight,
                            bool lit_only) {
-  if (glyph_idx == 10) {
+  if (glyph_idx == GLYPH_COLON) {
     // Colon
     int base_size = cell.size.w / 3;
     if (base_size < 2) base_size = 2;
@@ -307,85 +399,105 @@ static void draw_lcd_glyph(GContext *ctx, int glyph_idx, GRect cell, GColor colo
     return;
   }
 
-  uint8_t mask = LCD_DIGITS[glyph_idx];
   int base_t = cell.size.h / 9;
   if (base_t < 2) base_t = 2;
-  int w = cell.size.w;
-  int h = cell.size.h;
-  int x = cell.origin.x;
-  int y = cell.origin.y;
-  int max_base_t = w / 3;
+  int max_base_t = cell.size.w / 3;
   if (max_base_t < 1) max_base_t = 1;
   if (base_t > max_base_t) base_t = max_base_t;
   int gap = base_t / 2;
   if (gap < 1) gap = 1;
-  int half_h = h / 2;
-  int horizontal_x = x + base_t + gap;
-  int horizontal_w = w - 2 * (base_t + gap);
-  int middle_y = y + half_h;
-  int upper_y = y + base_t + gap;
-  int upper_h = middle_y - base_t / 2 - gap - upper_y;
-  int lower_y = middle_y + base_t / 2 + gap;
-  int lower_h = y + h - base_t - gap - lower_y;
-  GRect segments[7] = {
-    GRect(horizontal_x, y, horizontal_w, base_t),
-    GRect(x + w - base_t, upper_y, base_t, upper_h),
-    GRect(x + w - base_t, lower_y, base_t, lower_h),
-    GRect(horizontal_x, y + h - base_t, horizontal_w, base_t),
-    GRect(x, lower_y, base_t, lower_h),
-    GRect(x, upper_y, base_t, upper_h),
-    GRect(horizontal_x, middle_y - base_t / 2, horizontal_w, base_t)
-  };
-  // Keep the 1's narrow bars distinct after bolding.
-  if (glyph_idx == 1 && weight > 0) {
-    segments[1].size.h += 2;
-    segments[2].origin.y -= 2;
-    segments[2].size.h += 2;
-  }
-  if (weight > 0) {
-    segments[0].size.h += weight;
-    segments[1].origin.x -= weight;
-    segments[1].size.w += weight;
-    segments[2].origin.x -= weight;
-    segments[2].size.w += weight;
-    segments[3].origin.y -= weight;
-    segments[3].size.h += weight;
-    segments[4].size.w += weight;
-    segments[5].size.w += weight;
-    segments[6].origin.y -= weight / 2;
-    segments[6].size.h += weight;
-  }
-  static const bool horizontal[7] = {
-    true, false, false, true, false, false, true
-  };
 
-  for (int i = 0; i < 7; i++) {
-    bool unlit = (mask & (1 << i)) == 0;
-    if (lit_only && unlit) continue;
-    if (unlit && real_light && !ring_mask) continue;
-    draw_lcd_segment(ctx, segments[i], horizontal[i], color, ring_mask,
-                     unlit, real_light, false);
-    if (real_light && !unlit) {
-      GRect core = segments[i];
-      if (horizontal[i]) {
-        if (core.size.w > 2) {
-          core.origin.x++;
-          core.size.w -= 2;
-        }
-        core.origin.y += core.size.h / 2;
-        core.size.h = 1;
-      } else {
-        if (core.size.h > 2) {
-          core.origin.y++;
-          core.size.h -= 2;
-        }
-        core.origin.x += core.size.w / 2;
-        core.size.w = 1;
-      }
-      draw_lcd_segment(ctx, core, horizontal[i], GColorWhite, ring_mask,
-                       false, true, true);
-    }
+  if (glyph_idx == GLYPH_H) {
+    draw_lcd_7seg_mask(ctx, 0x74, cell, color, ring_mask, real_light, weight,
+                       true, base_t, gap, false);
+    return;
   }
+
+  if (glyph_idx == GLYPH_M) {
+    int t = cell.size.h / 9;
+    if (t < 2) t = 2;
+    int max_t = (cell.size.w - 4) / 3;
+    if (max_t < 2) max_t = 2;
+    if (t > max_t) t = max_t;
+    int m_gap = t >= 6 ? 2 : 1;
+    int x = cell.origin.x;
+    int y = cell.origin.y;
+    int w = cell.size.w;
+    int h = cell.size.h;
+    int mid_y = y + h / 2;
+    int mid_x = x + (w - t) / 2;
+    int leg_y = mid_y + t / 2 + m_gap;
+    if (y + h - leg_y < 2) leg_y = mid_y + t / 2;
+    int leg_h = y + h - leg_y;
+    int lx = x + t + m_gap;
+    int lw = mid_x - m_gap - lx;
+    if (lw < 2) {
+      lx = x + t;
+      lw = mid_x - lx;
+    }
+    int rx = mid_x + t + m_gap;
+    int rw = (x + w - t) - m_gap - rx;
+    if (rw < 2) {
+      rx = mid_x + t;
+      rw = (x + w - t) - rx;
+    }
+    draw_lcd_segment_with_light(ctx, GRect(x, leg_y, t, leg_h), false,
+                                color, ring_mask, false, real_light);
+    draw_lcd_segment_with_light(ctx, GRect(mid_x, leg_y, t, leg_h), false,
+                                color, ring_mask, false, real_light);
+    draw_lcd_segment_with_light(ctx, GRect(x + w - t, leg_y, t, leg_h), false,
+                                color, ring_mask, false, real_light);
+    draw_lcd_segment_with_light(ctx, GRect(lx, mid_y - t / 2, lw, t), true,
+                                color, ring_mask, false, real_light);
+    draw_lcd_segment_with_light(ctx, GRect(rx, mid_y - t / 2, rw, t), true,
+                                color, ring_mask, false, real_light);
+    return;
+  }
+
+  if (glyph_idx == GLYPH_S) {
+    int s_h = (cell.size.h * 58 + 50) / 100;
+    if (s_h < 12) s_h = 12;
+    if (s_h > cell.size.h) s_h = cell.size.h;
+    GRect s_box = GRect(cell.origin.x, cell.origin.y + cell.size.h - s_h,
+                        cell.size.w, s_h);
+    int s_t = s_h / 6;
+    if (s_t < 2) s_t = 2;
+    if (s_t > base_t) s_t = base_t;
+    int max_s_t = s_box.size.w / 3;
+    if (max_s_t < 1) max_s_t = 1;
+    if (s_t > max_s_t) s_t = max_s_t;
+    int s_gap = s_t / 2;
+    if (s_gap < 1) s_gap = 1;
+    while (s_gap > 0) {
+      int half_h = s_box.size.h / 2;
+      int upper_h = half_h - s_t / 2 - s_gap - (s_t + s_gap);
+      int lower_h = s_box.size.h - s_t - s_gap - (half_h + s_t / 2 + s_gap);
+      if (upper_h >= 2 && lower_h >= 2) break;
+      s_gap--;
+    }
+    draw_lcd_7seg_mask(ctx, 0x6D, s_box, color, ring_mask, real_light, weight,
+                       true, s_t, s_gap, false);
+    return;
+  }
+
+  if (glyph_idx == GLYPH_PLUS) {
+    int arm = cell.size.w < cell.size.h ? cell.size.w : cell.size.h;
+    int t = base_t;
+    if (t > arm / 3) t = arm / 3;
+    if (t < 2) t = 2;
+    int cx = cell.origin.x + cell.size.w / 2;
+    int cy = cell.origin.y + cell.size.h / 2;
+    draw_lcd_segment_with_light(ctx, GRect(cx - arm / 2, cy - t / 2, arm, t),
+                                true, color, ring_mask, false, real_light);
+    draw_lcd_segment_with_light(ctx, GRect(cx - t / 2, cy - arm / 2, t, arm),
+                                false, color, ring_mask, false, real_light);
+    return;
+  }
+
+  if (glyph_idx < 0 || glyph_idx > 9) return;
+  draw_lcd_7seg_mask(ctx, LCD_DIGITS[glyph_idx], cell, color, ring_mask,
+                     real_light, weight, lit_only, base_t, gap,
+                     glyph_idx == 1);
 }
 
 static bool custom_glyph_pixel_is_set(int glyph_idx, int x, int y) {
@@ -523,13 +635,179 @@ static void draw_custom_glyph(GContext *ctx, int glyph_idx, GRect cell, GColor c
   }
 }
 
-void render_imported_glyph(GContext *ctx, int glyph_idx, GRect cell, GColor color,
-                           bool real_light) {
-  if (!s_custom_font_loaded || glyph_idx < 0 ||
-      glyph_idx >= CUSTOM_FONT_GLYPH_COUNT) {
-    return;
+static void draw_geometric_glyph_pass(GContext *ctx, int glyph_idx, GRect cell,
+                                      GColor color, int stroke_w, int outer_pad) {
+  graphics_context_set_stroke_color(ctx, color);
+  graphics_context_set_stroke_width(ctx, stroke_w);
+
+  int lx = cell.origin.x + outer_pad;
+  int rx = cell.origin.x + cell.size.w - 1 - outer_pad;
+  int top_y = cell.origin.y + outer_pad;
+  int bot_y = cell.origin.y + cell.size.h - 1 - outer_pad;
+  if (rx < lx) rx = lx;
+  if (bot_y < top_y) bot_y = top_y;
+
+  if (glyph_idx == GLYPH_PLUS) {
+    int cx = cell.origin.x + cell.size.w / 2;
+    int cy = cell.origin.y + cell.size.h / 2;
+    int half_arm = (cell.size.w < cell.size.h ? cell.size.w : cell.size.h) / 2 - outer_pad;
+    if (half_arm < 2) half_arm = 2;
+    graphics_draw_line(ctx, GPoint(cx - half_arm, cy), GPoint(cx + half_arm, cy));
+    graphics_draw_line(ctx, GPoint(cx, cy - half_arm), GPoint(cx, cy + half_arm));
+  } else if (glyph_idx == GLYPH_H) {
+    int xh = (cell.size.h * 58 + 50) / 100;
+    int arch_top = cell.origin.y + cell.size.h - xh + outer_pad;
+    int arch_r = (rx - lx) / 3;
+    if (arch_r < 2) arch_r = 2;
+    if (arch_r > (rx - lx) / 2) arch_r = (rx - lx) / 2;
+    int arch_mid = arch_top + arch_r;
+    if (arch_mid > bot_y) arch_mid = bot_y;
+    graphics_draw_line(ctx, GPoint(lx, top_y), GPoint(lx, bot_y));
+    graphics_draw_line(ctx, GPoint(lx, arch_mid), GPoint(lx + arch_r, arch_top));
+    graphics_draw_line(ctx, GPoint(lx + arch_r, arch_top), GPoint(rx - arch_r, arch_top));
+    graphics_draw_line(ctx, GPoint(rx - arch_r, arch_top), GPoint(rx, arch_mid));
+    graphics_draw_line(ctx, GPoint(rx, arch_mid), GPoint(rx, bot_y));
+  } else if (glyph_idx == GLYPH_M) {
+    int mx = (lx + rx) / 2;
+    int xh = (cell.size.h * 58 + 50) / 100;
+    int arch_top = cell.origin.y + cell.size.h - xh + outer_pad;
+    int arch_r = (mx - lx) / 3;
+    if (arch_r < 2) arch_r = 2;
+    if (arch_r > (mx - lx) / 2) arch_r = (mx - lx) / 2;
+    int arch_mid = arch_top + arch_r;
+    if (arch_mid > bot_y) arch_mid = bot_y;
+    graphics_draw_line(ctx, GPoint(lx, arch_top), GPoint(lx, bot_y));
+    graphics_draw_line(ctx, GPoint(lx, arch_mid), GPoint(lx + arch_r, arch_top));
+    graphics_draw_line(ctx, GPoint(lx + arch_r, arch_top), GPoint(mx - arch_r, arch_top));
+    graphics_draw_line(ctx, GPoint(mx - arch_r, arch_top), GPoint(mx, arch_mid));
+    graphics_draw_line(ctx, GPoint(mx, arch_mid), GPoint(mx, bot_y));
+    graphics_draw_line(ctx, GPoint(mx, arch_mid), GPoint(mx + arch_r, arch_top));
+    graphics_draw_line(ctx, GPoint(mx + arch_r, arch_top), GPoint(rx - arch_r, arch_top));
+    graphics_draw_line(ctx, GPoint(rx - arch_r, arch_top), GPoint(rx, arch_mid));
+    graphics_draw_line(ctx, GPoint(rx, arch_mid), GPoint(rx, bot_y));
+  } else if (glyph_idx == GLYPH_S) {
+    int cx = (lx + rx) / 2;
+    int xh = (cell.size.h * 58 + 50) / 100;
+    int s_top = cell.origin.y + cell.size.h - xh + outer_pad;
+    int mid_y = (s_top + bot_y) / 2;
+    int r = (mid_y - s_top) / 3;
+    if (r < 1) r = 1;
+    GPoint pts[9] = {
+      GPoint(rx, s_top + r),
+      GPoint(cx, s_top),
+      GPoint(lx, s_top + r),
+      GPoint(lx, mid_y - r),
+      GPoint(cx, mid_y),
+      GPoint(rx, mid_y + r),
+      GPoint(rx, bot_y - r),
+      GPoint(cx, bot_y),
+      GPoint(lx, bot_y - r)
+    };
+    for (int i = 0; i < 8; i++) {
+      graphics_draw_line(ctx, pts[i], pts[i + 1]);
+    }
   }
-  draw_custom_glyph(ctx, glyph_idx, cell, color, NULL, real_light, 0);
+}
+
+static void draw_geometric_glyph(GContext *ctx, int glyph_idx, GRect cell,
+                                 GColor color, bool real_light) {
+  int stroke_w = cell.size.h / 8;
+  if (stroke_w < 2) stroke_w = 2;
+  int max_stroke = glyph_idx == GLYPH_M
+    ? (cell.size.w - 4) / 3
+    : cell.size.w / 3;
+  if (max_stroke < 2) max_stroke = 2;
+  if (stroke_w > max_stroke) stroke_w = max_stroke;
+  int outer_pad = stroke_w / 2;
+
+  GColor surface = real_light && color.argb == GColorWhite.argb
+    ? GColorLightGray : color;
+  draw_geometric_glyph_pass(ctx, glyph_idx, cell, surface, stroke_w, outer_pad);
+  if (real_light) {
+    int core_w = stroke_w > 3 ? stroke_w - 2 : 1;
+    draw_geometric_glyph_pass(ctx, glyph_idx, cell, GColorWhite, core_w, outer_pad);
+  }
+  graphics_context_set_stroke_width(ctx, 1);
+}
+
+static int select_char_to_glyph(char ch) {
+  if (ch >= '0' && ch <= '9') return ch - '0';
+  if (ch == ':') return GLYPH_COLON;
+  if (ch == 'h') return GLYPH_H;
+  if (ch == 'm') return GLYPH_M;
+  if (ch == 's') return GLYPH_S;
+  if (ch == '+') return GLYPH_PLUS;
+  return -1;
+}
+
+static DigitFontStyle effective_font_style(DigitFontStyle style) {
+  if (style == FONT_IMPORTED && s_custom_font_loaded) return FONT_IMPORTED;
+  if (style == FONT_SEGMENTED_LCD) return FONT_SEGMENTED_LCD;
+  return FONT_DOT_MATRIX;
+}
+
+static int select_glyph_width(int glyph_idx, int height, DigitFontStyle style) {
+  int width;
+  if (style == FONT_IMPORTED && glyph_idx >= 0 && glyph_idx < CUSTOM_FONT_GLYPH_COUNT) {
+    width = height * CUSTOM_FONT_GLYPH_WIDTH / CUSTOM_FONT_GLYPH_HEIGHT;
+  } else if (glyph_idx == GLYPH_M && style != FONT_DOT_MATRIX) {
+    width = height * 7 / 9;
+  } else {
+    width = height * 5 / 9;
+  }
+  return width < 1 ? 1 : width;
+}
+
+static int select_glyph_gap(int height) {
+  int gap = height / 12;
+  return gap < 2 ? 2 : gap;
+}
+
+GSize render_select_text_size(const char *text, int height, DigitFontStyle style) {
+  if (!text || !text[0] || height < 1) return GSize(0, 0);
+  DigitFontStyle effective = effective_font_style(style);
+  int gap = select_glyph_gap(height);
+  int width = 0;
+  int drawn = 0;
+  for (int i = 0; text[i]; i++) {
+    int glyph = select_char_to_glyph(text[i]);
+    if (glyph < 0) continue;
+    if (drawn > 0) width += gap;
+    width += select_glyph_width(glyph, height, effective);
+    drawn++;
+  }
+  return drawn > 0 ? GSize(width, height) : GSize(0, 0);
+}
+
+void render_select_text(GContext *ctx, const char *text, GRect box, int height,
+                        DigitFontStyle style, GColor color, bool real_light) {
+  if (!text || !text[0] || height < 1) return;
+  DigitFontStyle effective = effective_font_style(style);
+  GSize size = render_select_text_size(text, height, effective);
+  if (size.w < 1 || size.h < 1) return;
+
+  int gap = select_glyph_gap(height);
+  int cursor_x = box.origin.x + (box.size.w - size.w) / 2;
+  int start_y = box.origin.y + (box.size.h - height) / 2;
+
+  for (int i = 0; text[i]; i++) {
+    int glyph = select_char_to_glyph(text[i]);
+    if (glyph < 0) continue;
+    int glyph_w = select_glyph_width(glyph, height, effective);
+    GRect cell = GRect(cursor_x, start_y, glyph_w, height);
+    if (effective == FONT_IMPORTED) {
+      if (glyph < CUSTOM_FONT_GLYPH_COUNT) {
+        draw_custom_glyph(ctx, glyph, cell, color, NULL, real_light, 0);
+      } else {
+        draw_geometric_glyph(ctx, glyph, cell, color, real_light);
+      }
+    } else if (effective == FONT_SEGMENTED_LCD) {
+      draw_lcd_glyph(ctx, glyph, cell, color, NULL, real_light, 0, false);
+    } else {
+      draw_dot_glyph(ctx, glyph, cell, color, NULL, real_light, 0);
+    }
+    cursor_x += glyph_w + gap;
+  }
 }
 
 static void append_number(int *glyphs, int *count, uint32_t value) {

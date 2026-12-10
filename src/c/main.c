@@ -595,12 +595,12 @@ static void format_short_label(uint32_t sec, char *buf, size_t len) {
 }
 
 #define SELECT_LABEL_MAX (MAX_SAVED_TIMERS + 2)
-#define SELECT_LABEL_GAP 0
+#define SELECT_LABEL_GAP 3
+#define SELECT_FONT_MIN_HEIGHT 18
 
 typedef struct {
   char text[16];
   GSize size;
-  GSize pieces[16];
   GColor color;
   int half_diagonal;
   bool view_timers;
@@ -608,17 +608,21 @@ typedef struct {
 
 typedef struct {
   bool valid;
-  bool imported_font;
+  bool has_custom_font;
   bool all_labels_fit;
   bool has_view_timers;
+  DigitFontStyle font_style;
+  uint8_t custom_font_size_percent;
+  GRect inner_bounds;
   int safe_radius;
   int total_items;
   int selected;
   uint32_t durations[MAX_SAVED_TIMERS];
   SelectLabel labels[SELECT_LABEL_MAX];
   bool visible[SELECT_LABEL_MAX];
-  GFont font;
+  int font_height;
   int ring_radius;
+  int max_half_diagonal;
 } SelectLayoutCache;
 
 static SelectLayoutCache s_select_layout;
@@ -629,13 +633,33 @@ static int select_label_half_diagonal(GSize size) {
   return (int)(sqrtf(half_w * half_w + half_h * half_h) + 0.5f);
 }
 
-static int select_max_ring_radius(const SelectLabel *labels, int total_items, int safe_radius) {
+static int select_max_ring_radius(const SelectLabel *labels, int total_items,
+                                  GRect inner_bounds, int safe_radius) {
   int radius = safe_radius;
+#if !defined(PBL_ROUND)
+  int half_w_bounds = inner_bounds.size.w / 2;
+  int half_h_bounds = inner_bounds.size.h / 2;
+#else
+  (void)inner_bounds;
+#endif
   for (int i = 0; i < total_items; i++) {
-    int item_radius = safe_radius - labels[i].half_diagonal - 1;
+#if defined(PBL_ROUND)
+    int item_radius = safe_radius - labels[i].half_diagonal - 2;
+#else
+    int radius_x = half_w_bounds - (labels[i].size.w + 1) / 2 - 2;
+    int radius_y = half_h_bounds - (labels[i].size.h + 1) / 2 - 2;
+    int item_radius = radius_x < radius_y ? radius_x : radius_y;
+#endif
     if (item_radius < radius) radius = item_radius;
   }
   return radius > 0 ? radius : 0;
+}
+
+static bool select_label_pair_overlaps(const SelectLabel *a, const SelectLabel *b,
+                                       int32_t chord) {
+  int32_t min_dx = (a->size.w + b->size.w + 1) / 2 + SELECT_LABEL_GAP;
+  int32_t min_dy = (a->size.h + b->size.h + 1) / 2 + SELECT_LABEL_GAP;
+  return chord * chord < min_dx * min_dx + min_dy * min_dy;
 }
 
 static bool select_labels_fit(const SelectLabel *labels, int total_items, int radius) {
@@ -645,7 +669,7 @@ static bool select_labels_fit(const SelectLabel *labels, int total_items, int ra
       if (slots > total_items / 2) slots = total_items - slots;
       int32_t half_angle = (TRIG_MAX_ANGLE * slots) / (2 * total_items);
       int32_t chord = (2 * radius * sin_lookup(half_angle)) / TRIG_MAX_RATIO;
-      if (chord < labels[i].half_diagonal + labels[j].half_diagonal + SELECT_LABEL_GAP) {
+      if (select_label_pair_overlaps(&labels[i], &labels[j], chord)) {
         return false;
       }
     }
@@ -653,40 +677,21 @@ static bool select_labels_fit(const SelectLabel *labels, int total_items, int ra
   return true;
 }
 
-static GSize measure_select_label(SelectLabel *label, GFont font, bool imported_font) {
-  if (label->view_timers) return GSize(24, 18);
-  GRect measure_box = GRect(0, 0, 300, 64);
-  GSize digit_size = graphics_text_layout_get_content_size(
-    "0", font, measure_box, GTextOverflowModeFill, GTextAlignmentCenter);
-  int width = 0;
-  int height = 0;
-  int characters = 0;
-  for (int i = 0; label->text[i]; i++) {
-    char character[2] = { label->text[i], '\0' };
-    GSize piece_size;
-    if (imported_font &&
-        ((label->text[i] >= '0' && label->text[i] <= '9') || label->text[i] == ':')) {
-      piece_size.h = digit_size.h;
-      piece_size.w = piece_size.h * CUSTOM_FONT_GLYPH_WIDTH /
-        CUSTOM_FONT_GLYPH_HEIGHT;
-      if (piece_size.w < 1) piece_size.w = 1;
-    } else {
-      piece_size = graphics_text_layout_get_content_size(
-        character, font, measure_box, GTextOverflowModeFill, GTextAlignmentCenter);
-    }
-    label->pieces[i] = piece_size;
-    width += piece_size.w;
-    if (characters > 0) width++;
-    if (piece_size.h > height) height = piece_size.h;
-    characters++;
+static GSize measure_select_label(const SelectLabel *label, int font_height,
+                                  DigitFontStyle style) {
+  if (label->view_timers) {
+    int icon_h = (font_height * 3) / 4;
+    if (icon_h < 18) icon_h = 18;
+    int icon_w = (icon_h * 4) / 3;
+    return GSize(icon_w, icon_h);
   }
-  return GSize(width + 2, height + 2);
+  return render_select_text_size(label->text, font_height, style);
 }
 
-static void measure_select_labels(SelectLabel *labels, int total_items, GFont font,
-                                  bool imported_font) {
+static void measure_select_labels(SelectLabel *labels, int total_items, int font_height,
+                                  DigitFontStyle style) {
   for (int i = 0; i < total_items; i++) {
-    labels[i].size = measure_select_label(&labels[i], font, imported_font);
+    labels[i].size = measure_select_label(&labels[i], font_height, style);
     labels[i].half_diagonal = select_label_half_diagonal(labels[i].size);
   }
 }
@@ -700,37 +705,60 @@ static bool select_label_overlaps(const SelectLabel *labels, const bool *visible
     if (slots > total_items / 2) slots = total_items - slots;
     int32_t half_angle = (TRIG_MAX_ANGLE * slots) / (2 * total_items);
     int32_t chord = (2 * radius * sin_lookup(half_angle)) / TRIG_MAX_RATIO;
-    if (chord < labels[candidate].half_diagonal + labels[i].half_diagonal + SELECT_LABEL_GAP) {
+    if (select_label_pair_overlaps(&labels[candidate], &labels[i], chord)) {
       return true;
     }
   }
   return false;
 }
 
-static GFont choose_select_label_font(SelectLabel *labels, int total_items, int safe_radius,
+static int choose_select_label_height(SelectLabel *labels, int total_items,
+                                      GRect inner_bounds, int safe_radius,
                                       int *ring_radius, bool *all_labels_fit,
-                                      bool imported_font) {
-  static const char *font_keys[] = {
-    FONT_KEY_GOTHIC_28_BOLD,
-    FONT_KEY_GOTHIC_24_BOLD,
-    FONT_KEY_GOTHIC_18_BOLD,
-    FONT_KEY_GOTHIC_14_BOLD
-  };
-  GFont font = NULL;
-  for (int candidate = 0; candidate < (int)(sizeof(font_keys) / sizeof(font_keys[0])); candidate++) {
-    font = fonts_get_system_font(font_keys[candidate]);
-    measure_select_labels(labels, total_items, font, imported_font);
-    int radius = select_max_ring_radius(labels, total_items, safe_radius);
-    if (select_labels_fit(labels, total_items, radius)) {
-      *ring_radius = radius;
-      *all_labels_fit = true;
-      return font;
+                                      DigitFontStyle style) {
+  int min_height = SELECT_FONT_MIN_HEIGHT;
+  if (min_height > safe_radius / 2) min_height = safe_radius / 2;
+  if (min_height < 9) min_height = 9;
+  int max_height = (safe_radius * 2) / 3;
+  if (max_height < min_height) max_height = min_height;
+  int min_ring_radius = safe_radius / 4;
+  if (min_ring_radius < 16) min_ring_radius = 16;
+
+  int low = min_height;
+  int high = max_height;
+  int best_height = 0;
+  int best_radius = 0;
+  while (low <= high) {
+    int mid = (low + high) / 2;
+    measure_select_labels(labels, total_items, mid, style);
+    int radius = select_max_ring_radius(labels, total_items, inner_bounds, safe_radius);
+    if (radius >= min_ring_radius && select_labels_fit(labels, total_items, radius)) {
+      best_height = mid;
+      best_radius = radius;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
     }
   }
 
-  *ring_radius = select_max_ring_radius(labels, total_items, safe_radius);
+  if (best_height > 0) {
+    measure_select_labels(labels, total_items, best_height, style);
+    *ring_radius = best_radius;
+    *all_labels_fit = true;
+    return best_height;
+  }
+
+  int chosen_height = min_height;
+  measure_select_labels(labels, total_items, chosen_height, style);
+  int radius = select_max_ring_radius(labels, total_items, inner_bounds, safe_radius);
+  while (radius < min_ring_radius && chosen_height > 12) {
+    chosen_height--;
+    measure_select_labels(labels, total_items, chosen_height, style);
+    radius = select_max_ring_radius(labels, total_items, inner_bounds, safe_radius);
+  }
+  *ring_radius = radius;
   *all_labels_fit = false;
-  return font;
+  return chosen_height;
 }
 
 static void choose_select_label_visibility(int total_items, int selected, int ring_radius,
@@ -756,73 +784,45 @@ static void choose_select_label_visibility(int total_items, int selected, int ri
   }
 }
 
-static void draw_select_label(GContext *ctx, const SelectLabel *label, GFont font,
-                              GRect box, GColor color, bool imported_font,
+static void draw_select_label(GContext *ctx, const SelectLabel *label, int font_height,
+                              GRect box, GColor color, DigitFontStyle style,
                               bool real_light) {
   if (label->view_timers) {
     int center_x = box.origin.x + box.size.w / 2;
     int center_y = box.origin.y + box.size.h / 2;
+    int rx = box.size.w / 2 - 2;
+    int ry = box.size.h / 2 - 2;
+    if (rx < 10) rx = 10;
+    if (ry < 6) ry = 6;
+    int clock_r = (ry * 2) / 3;
+    if (clock_r < 4) clock_r = 4;
+    int stroke_w = font_height >= 36 ? 3 : (font_height >= 24 ? 2 : 1);
     graphics_context_set_stroke_color(ctx, color);
-    graphics_draw_line(ctx, GPoint(center_x - 10, center_y),
-                       GPoint(center_x, center_y - 6));
-    graphics_draw_line(ctx, GPoint(center_x, center_y - 6),
-                       GPoint(center_x + 10, center_y));
-    graphics_draw_line(ctx, GPoint(center_x - 10, center_y),
-                       GPoint(center_x, center_y + 6));
-    graphics_draw_line(ctx, GPoint(center_x, center_y + 6),
-                       GPoint(center_x + 10, center_y));
-    graphics_draw_circle(ctx, GPoint(center_x, center_y), 4);
+    graphics_context_set_stroke_width(ctx, stroke_w);
+    graphics_draw_line(ctx, GPoint(center_x - rx, center_y),
+                       GPoint(center_x, center_y - ry));
+    graphics_draw_line(ctx, GPoint(center_x, center_y - ry),
+                       GPoint(center_x + rx, center_y));
+    graphics_draw_line(ctx, GPoint(center_x - rx, center_y),
+                       GPoint(center_x, center_y + ry));
+    graphics_draw_line(ctx, GPoint(center_x, center_y + ry),
+                       GPoint(center_x + rx, center_y));
+    graphics_draw_circle(ctx, GPoint(center_x, center_y), clock_r);
+    int hand_up = (clock_r * 3) / 4;
+    if (hand_up < 3) hand_up = 3;
+    int hand_x = clock_r / 2;
+    if (hand_x < 2) hand_x = 2;
+    int hand_y = clock_r / 4;
+    if (hand_y < 1) hand_y = 1;
     graphics_draw_line(ctx, GPoint(center_x, center_y),
-                       GPoint(center_x, center_y - 3));
+                       GPoint(center_x, center_y - hand_up));
     graphics_draw_line(ctx, GPoint(center_x, center_y),
-                       GPoint(center_x + 2, center_y + 1));
+                       GPoint(center_x + hand_x, center_y + hand_y));
+    graphics_context_set_stroke_width(ctx, 1);
     return;
   }
 
-  bool has_imported_digit = false;
-  if (imported_font) {
-    for (int i = 0; label->text[i]; i++) {
-      if (label->text[i] >= '0' && label->text[i] <= '9') {
-        has_imported_digit = true;
-        break;
-      }
-    }
-  }
-  if (!has_imported_digit) {
-    graphics_context_set_text_color(ctx, color);
-    graphics_draw_text(ctx, label->text, font, box,
-                       GTextOverflowModeFill, GTextAlignmentCenter, NULL);
-    return;
-  }
-
-  int content_width = label->size.w - 2;
-  int cursor_x = box.origin.x + (box.size.w - content_width) / 2;
-  int center_y = box.origin.y + box.size.h / 2;
-  graphics_context_set_text_color(ctx, color);
-
-  for (int i = 0; label->text[i]; i++) {
-    char character[2] = { label->text[i], '\0' };
-    GSize piece_size = label->pieces[i];
-    if (label->text[i] >= '0' && label->text[i] <= '9') {
-      int glyph_h = piece_size.h;
-      int glyph_w = piece_size.w;
-      GRect glyph_box = GRect(cursor_x, center_y - glyph_h / 2, glyph_w, glyph_h);
-      render_imported_glyph(ctx, label->text[i] - '0', glyph_box, color, real_light);
-      cursor_x += glyph_w + 1;
-    } else if (imported_font && label->text[i] == ':') {
-      int glyph_h = piece_size.h;
-      int glyph_w = piece_size.w;
-      GRect glyph_box = GRect(cursor_x, center_y - glyph_h / 2, glyph_w, glyph_h);
-      render_imported_glyph(ctx, 10, glyph_box, color, real_light);
-      cursor_x += glyph_w + 1;
-    } else {
-      GRect piece_box = GRect(cursor_x, center_y - piece_size.h / 2,
-                              piece_size.w, piece_size.h);
-      graphics_draw_text(ctx, character, font, piece_box,
-                         GTextOverflowModeFill, GTextAlignmentCenter, NULL);
-      cursor_x += piece_size.w + 1;
-    }
-  }
+  render_select_text(ctx, label->text, box, font_height, style, color, real_light);
 }
 
 static void draw_device_popup_shape(GContext *ctx, GRect bounds, GColor fill,
@@ -855,13 +855,17 @@ static void draw_select_screen(GContext *ctx, GRect bounds) {
     ? inner_bounds.size.w : inner_bounds.size.h;
   int safe_radius = min_dimension / 2;
   int total_items = select_item_count();
-  bool imported_font = s_settings.font_style == FONT_IMPORTED &&
-    render_digits_has_custom_font();
+  DigitFontStyle font_style = (DigitFontStyle)s_settings.font_style;
+  bool has_custom_font = render_digits_has_custom_font();
   SelectLayoutCache *layout = &s_select_layout;
-  bool layout_changed = !layout->valid || layout->safe_radius != safe_radius ||
+  bool layout_changed = !layout->valid ||
+    !grect_equal(&layout->inner_bounds, &inner_bounds) ||
+    layout->safe_radius != safe_radius ||
     layout->total_items != total_items ||
     layout->has_view_timers != (s_active_count > 0) ||
-    layout->imported_font != imported_font;
+    layout->font_style != font_style ||
+    layout->has_custom_font != has_custom_font ||
+    layout->custom_font_size_percent != s_imported_font_size_percent;
   if (!layout_changed) {
     for (int i = 0; i < s_saved_count; i++) {
       if (layout->durations[i] != s_saved[i].duration_sec) {
@@ -872,11 +876,14 @@ static void draw_select_screen(GContext *ctx, GRect bounds) {
   }
 
   if (layout_changed) {
+    layout->inner_bounds = inner_bounds;
     layout->safe_radius = safe_radius;
     layout->total_items = total_items;
     layout->has_view_timers = s_active_count > 0;
     layout->selected = s_select_index;
-    layout->imported_font = imported_font;
+    layout->font_style = font_style;
+    layout->has_custom_font = has_custom_font;
+    layout->custom_font_size_percent = s_imported_font_size_percent;
     for (int i = 0; i < total_items; i++) {
       layout->labels[i].view_timers = select_item_is_view_timers(i);
       if (i == 0) {
@@ -890,9 +897,15 @@ static void draw_select_screen(GContext *ctx, GRect bounds) {
         layout->durations[i - 1] = timer->duration_sec;
       }
     }
-    layout->font = choose_select_label_font(layout->labels, total_items, safe_radius,
-                                             &layout->ring_radius,
-                                             &layout->all_labels_fit, imported_font);
+    layout->font_height = choose_select_label_height(
+      layout->labels, total_items, inner_bounds, safe_radius,
+      &layout->ring_radius, &layout->all_labels_fit, font_style);
+    layout->max_half_diagonal = 0;
+    for (int i = 0; i < total_items; i++) {
+      if (layout->labels[i].half_diagonal > layout->max_half_diagonal) {
+        layout->max_half_diagonal = layout->labels[i].half_diagonal;
+      }
+    }
     layout->valid = true;
   }
   if (layout_changed || layout->selected != s_select_index) {
@@ -916,7 +929,7 @@ static void draw_select_screen(GContext *ctx, GRect bounds) {
   SelectLabel *labels = layout->labels;
   bool *visible = layout->visible;
   int ring_radius = layout->ring_radius;
-  GFont font_item = layout->font;
+  int font_height = layout->font_height;
   GFont font_popup = fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD);
 
   for (int i = 0; i < total_items; i++) {
@@ -933,9 +946,9 @@ static void draw_select_screen(GContext *ctx, GRect bounds) {
     GRect text_box = GRect(ix - labels[i].size.w / 2, iy - labels[i].size.h / 2,
                            labels[i].size.w, labels[i].size.h);
 
-    draw_select_label(ctx, &labels[i], font_item, text_box,
+    draw_select_label(ctx, &labels[i], font_height, text_box,
                       i == s_select_index ? GColorWhite : labels[i].color,
-                      imported_font, s_lcd_real_light);
+                      font_style, s_lcd_real_light);
   }
 
   if (s_select_action_menu_open && s_select_index > 0) {
@@ -1924,9 +1937,15 @@ static int touch_select_index_at_point(GPoint point) {
   if (!s_select_layout.valid || s_select_layout.total_items <= 0) return -1;
   GPoint center = touch_screen_center();
   int radius = touch_distance(point, center);
-  int min_radius = s_select_layout.ring_radius / 2;
-  if (min_radius < 24) min_radius = 24;
+  int min_radius = s_select_layout.ring_radius - s_select_layout.max_half_diagonal;
+  int half_ring = s_select_layout.ring_radius / 2;
+  if (min_radius > half_ring) min_radius = half_ring;
+  if (min_radius < 12) min_radius = 12;
+#if defined(PBL_ROUND)
   if (radius < min_radius || radius > s_select_layout.safe_radius) return -1;
+#else
+  if (radius < min_radius || !touch_point_in_rect(point, s_select_layout.inner_bounds)) return -1;
+#endif
 
   int32_t angle = touch_point_angle(point);
   float item = ((float)angle * s_select_layout.total_items / TRIG_MAX_ANGLE) +
@@ -2176,8 +2195,10 @@ static void touch_service_handler(const TouchEvent *event, void *context) {
       s_wheel_start_radius = touch_distance(s_touch_start_point, center);
       int radius_delta = s_wheel_start_radius - s_select_layout.ring_radius;
       if (radius_delta < 0) radius_delta = -radius_delta;
+      int wheel_tolerance = s_select_layout.max_half_diagonal;
+      if (wheel_tolerance < 35) wheel_tolerance = 35;
       s_wheel_tracking = s_select_layout.total_items > 1 &&
-        radius_delta <= 35 && s_wheel_start_radius >= 25;
+        radius_delta <= wheel_tolerance && s_wheel_start_radius >= 20;
       if (s_wheel_tracking) {
         stop_select_animation(false);
         s_select_rotation_target = s_select_rotation;

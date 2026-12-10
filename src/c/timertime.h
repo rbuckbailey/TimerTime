@@ -202,7 +202,8 @@ void render_time_digits_aligned(GContext *ctx, uint32_t seconds, GRect box, Digi
 void render_digits_set_custom_font(const uint8_t *glyph_data, size_t length);
 void render_digits_set_custom_font_size(uint8_t size_percent);
 bool render_digits_has_custom_font(void);
-void render_imported_glyph(GContext *ctx, int glyph_idx, GRect cell, GColor color, bool real_light);
+GSize render_select_text_size(const char *text, int height, DigitFontStyle style);
+void render_select_text(GContext *ctx, const char *text, GRect box, int height, DigitFontStyle style, GColor color, bool real_light);
 bool render_digits_custom_font_matches(const uint8_t *glyph_data, size_t length);
 uint32_t render_digits_custom_font_hash(void);
 void render_edit_pencil_icon(GContext *ctx, GPoint center, GColor color);
