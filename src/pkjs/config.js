@@ -208,6 +208,96 @@ module.exports = [
           { "label": "Clockwise", "value": "0" },
           { "label": "Counter-Clockwise", "value": "1" }
         ]
+      },
+      {
+        "type": "toggle",
+        "messageKey": "KEY_TIMER_SEGMENTED",
+        "label": "Segmented Timer Borders",
+        "description": "Show the focused timer's remaining hours, minutes, and seconds on 60-segment border rings.",
+        "defaultValue": false
+      },
+      {
+        "type": "select",
+        "messageKey": "KEY_TIMER_SEGMENTED_STYLE",
+        "label": "Segmented Border Style",
+        "description": "Choose how segmented timer rings display elapsed segments as time ticks down.",
+        "defaultValue": "0",
+        "options": [
+          { "label": "Black -> Solid Color", "value": "0" },
+          { "label": "Solid -> Black Dither", "value": "1" },
+          { "label": "Solid -> White Dither", "value": "2" }
+        ]
+      },
+      {
+        "type": "select",
+        "messageKey": "KEY_TIMER_SEGMENTED_DIR",
+        "label": "Segmented Border Direction",
+        "description": "Direction in which segmented timer rings lay out and tick down.",
+        "defaultValue": "0",
+        "options": [
+          { "label": "Clockwise", "value": "0" },
+          { "label": "Counter-Clockwise", "value": "1" }
+        ]
+      },
+      {
+        "type": "toggle",
+        "messageKey": "KEY_TIMER_SEGMENTED_MONO",
+        "label": "Monochrome Segmented Timer Borders",
+        "description": "Use only the timer's color for all segmented rings instead of palette colors.",
+        "defaultValue": false
+      }
+    ]
+  },
+  {
+    "type": "section",
+    "items": [
+      {
+        "type": "heading",
+        "defaultValue": "Stopwatch"
+      },
+      {
+        "type": "toggle",
+        "messageKey": "KEY_STOPWATCH_ENABLED",
+        "label": "Enable Stopwatch",
+        "description": "Show the stopwatch option on the timer selection wheel.",
+        "defaultValue": true
+      },
+      {
+        "type": "toggle",
+        "messageKey": "KEY_STOPWATCH_MS",
+        "label": "Millisecond Sensitivity",
+        "description": "Display hundredths while running and full milliseconds when paused or lapped.",
+        "defaultValue": false
+      },
+      {
+        "type": "select",
+        "messageKey": "KEY_STOPWATCH_RING_ORDER",
+        "label": "Stopwatch Ring Order",
+        "description": "Choose whether seconds appear on the outer ring or inner ring.",
+        "defaultValue": "0",
+        "options": [
+          { "label": "Seconds Outer (Sec / Min / Hr)", "value": "0" },
+          { "label": "Seconds Inner (Hr / Min / Sec)", "value": "1" }
+        ]
+      },
+      {
+        "type": "toggle",
+        "messageKey": "KEY_STOPWATCH_MONO_BORDER",
+        "label": "Monochrome Stopwatch Borders",
+        "description": "Use only the first configured palette color for all stopwatch rings.",
+        "defaultValue": false
+      },
+      {
+        "type": "select",
+        "messageKey": "KEY_STOPWATCH_BORDER_STYLE",
+        "label": "Stopwatch Border Style",
+        "description": "Choose whether segments start black and fill solid, or start solid and fill with black or white dither.",
+        "defaultValue": "0",
+        "options": [
+          { "label": "Black -> Solid Color", "value": "0" },
+          { "label": "Solid -> Black Dither", "value": "1" },
+          { "label": "Solid -> White Dither", "value": "2" }
+        ]
       }
     ]
   },
@@ -252,6 +342,16 @@ module.exports = [
         "messageKey": "KEY_PIN_THRESHOLD",
         "label": "Timeline Pin Threshold (Minutes)",
         "description": "Timers longer than this duration push a Pebble Timeline pin (0 to disable).",
+        "defaultValue": 30,
+        "min": 0,
+        "max": 120,
+        "step": 5
+      },
+      {
+        "type": "slider",
+        "messageKey": "KEY_SELECT_TIMEOUT",
+        "label": "Select Screen Timeout (Seconds)",
+        "description": "Return to the watchface after inactivity on the select screen when nothing is running (0 to disable).",
         "defaultValue": 30,
         "min": 0,
         "max": 120,

@@ -240,7 +240,22 @@ Pebble.addEventListener('webviewclosed', function(e) {
     KEY_PRIMARY_TINT: getIntegerSetting(settings, 'KEY_PRIMARY_TINT', 0),
     KEY_TOUCH_PAUSE_TAP: getBooleanSetting(settings, 'KEY_TOUCH_PAUSE_TAP', false),
     KEY_TOUCH_SINGLE_TAP_DISMISS: getBooleanSetting(
-      settings, 'KEY_TOUCH_SINGLE_TAP_DISMISS', false)
+      settings, 'KEY_TOUCH_SINGLE_TAP_DISMISS', false),
+    KEY_STOPWATCH_ENABLED: getBooleanSetting(settings, 'KEY_STOPWATCH_ENABLED', true),
+    KEY_STOPWATCH_MS: getBooleanSetting(settings, 'KEY_STOPWATCH_MS', false),
+    KEY_STOPWATCH_RING_ORDER: getIntegerSetting(settings, 'KEY_STOPWATCH_RING_ORDER', 0),
+    KEY_STOPWATCH_MONO_BORDER: getBooleanSetting(
+      settings, 'KEY_STOPWATCH_MONO_BORDER', false),
+    KEY_STOPWATCH_BORDER_STYLE: getIntegerSetting(
+      settings, 'KEY_STOPWATCH_BORDER_STYLE', 0),
+    KEY_SELECT_TIMEOUT: getIntegerSetting(settings, 'KEY_SELECT_TIMEOUT', 30),
+    KEY_TIMER_SEGMENTED: getBooleanSetting(settings, 'KEY_TIMER_SEGMENTED', false),
+    KEY_TIMER_SEGMENTED_STYLE: getIntegerSetting(
+      settings, 'KEY_TIMER_SEGMENTED_STYLE', 0),
+    KEY_TIMER_SEGMENTED_DIR: getIntegerSetting(
+      settings, 'KEY_TIMER_SEGMENTED_DIR', 0),
+    KEY_TIMER_SEGMENTED_MONO: getBooleanSetting(
+      settings, 'KEY_TIMER_SEGMENTED_MONO', false)
   };
   var managerDict = null;
 

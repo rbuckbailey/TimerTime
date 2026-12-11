@@ -60,25 +60,39 @@ module.exports = function configurePage() {
     manager.className = 'timertime-manager';
     var style = document.createElement('style');
     style.textContent =
-      '.timertime-manager{font-family:inherit;margin:18px 0}' +
-      '.timertime-manager h2{margin:18px 0 8px}' +
-      '.timertime-manager .tt-row{border:1px solid #ccc;border-radius:4px;padding:10px;margin:8px 0}' +
-      '.timertime-manager label{display:block;font-size:13px;margin:6px 0}' +
-      '.timertime-manager input,.timertime-manager select{box-sizing:border-box;max-width:100%;padding:7px}' +
+      '.timertime-manager{font-family:inherit;margin:14px 0;color:#fff}' +
+      '.timertime-manager .tt-section{background:#484848;border-radius:4px;padding:12px;margin:12px 0;box-shadow:#2f2f2f 0 2px 4px}' +
+      '.timertime-manager h2{margin:0 0 8px;font-size:16px;color:#fff}' +
+      '.timertime-manager .tt-row{border:1px solid #666;background:#3a3a3a;border-radius:4px;padding:10px;margin:8px 0}' +
+      '.timertime-manager .tt-palette-head{display:flex;align-items:center;gap:8px;margin-bottom:6px;font-size:13px;font-weight:bold}' +
+      '.timertime-manager .tt-swatch-chip{display:inline-block;width:18px;height:18px;border-radius:3px;border:1px solid #fff;flex-shrink:0}' +
+      '.timertime-manager label{display:block;font-size:13px;margin:6px 0;color:#eee}' +
+      '.timertime-manager input,.timertime-manager select{box-sizing:border-box;width:100%;max-width:100%;padding:7px;margin-top:3px;border-radius:3px;border:1px solid #666;background:#2b2b2b;color:#fff}' +
+      '.timertime-manager input[type="color"]{height:36px;padding:2px}' +
       '.timertime-manager .tt-duration{display:flex;gap:6px}' +
       '.timertime-manager .tt-duration label{flex:1}' +
-      '.timertime-manager .tt-buttons{display:flex;gap:6px;margin-top:8px}' +
-      '.timertime-manager button{padding:7px 10px}' +
-      '.timertime-manager .tt-note{font-size:12px;color:#666}' +
+      '.timertime-manager .tt-buttons{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}' +
+      '.timertime-manager button{padding:7px 11px;border-radius:3px;border:1px solid #777;background:#5a5a5a;color:#fff;cursor:pointer}' +
+      '.timertime-manager button:disabled{opacity:.4;cursor:default}' +
+      '.timertime-manager .tt-swatch-trigger{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:4px;padding:8px 10px;border-radius:4px;border:1px solid #999;font-family:monospace;font-size:13px;font-weight:bold;text-align:left}' +
+      '.timertime-manager .tt-swatch-trigger .tt-swatch-caret{font-family:inherit;font-size:11px;opacity:.85}' +
+      '.timertime-manager .tt-swatch-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:6px;padding:6px;background:#262626;border:1px solid #666;border-radius:4px}' +
+      '.timertime-manager .tt-swatch-option{padding:8px 2px;border-radius:3px;border:2px solid rgba(255,255,255,.22);font-family:monospace;font-size:11px;font-weight:bold;text-align:center;line-height:1.1}' +
+      '.timertime-manager .tt-swatch-option.tt-swatch-selected{border-color:#ff4700;box-shadow:0 0 0 2px #fff inset}' +
+      '.timertime-manager .tt-note{font-size:12px;color:#ccc;margin:6px 0}' +
       '.timertime-manager.tt-unavailable{opacity:.55;pointer-events:none}' +
-      '.timertime-manager .tt-warning{color:#a00;font-weight:bold}';
+      '.timertime-manager .tt-warning{color:#ff8080;font-weight:bold;margin:8px 0}';
     document.head.appendChild(style);
 
     var timerSection = document.createElement('div');
+    timerSection.className = 'tt-section';
     var paletteSection = document.createElement('div');
+    paletteSection.className = 'tt-section';
     var timerList = document.createElement('div');
     var paletteList = document.createElement('div');
     var fontSection = document.createElement('div');
+    var addTimer;
+    var addColor;
 
     function button(label, handler) {
       var element = document.createElement('button');
@@ -567,20 +581,90 @@ module.exports = function configurePage() {
       });
     }
 
-    function colorOptions(select, selectedHex) {
+    function contrastTextColor(hex) {
+      var raw = (hex || '#000000').replace('#', '');
+      var r = parseInt(raw.substring(0, 2), 16) || 0;
+      var g = parseInt(raw.substring(2, 4), 16) || 0;
+      var b = parseInt(raw.substring(4, 6), 16) || 0;
+      return (r * 299 + g * 587 + b * 114) / 1000 >= 128 ? '#000000' : '#FFFFFF';
+    }
+
+    function createPebbleSwatchPicker(selectedHex, onSelect) {
+      var container = document.createElement('div');
+      var currentHex = quantizedHex(selectedHex);
+      var open = false;
+
+      var trigger = document.createElement('button');
+      trigger.type = 'button';
+      trigger.className = 'tt-swatch-trigger';
+      var triggerHex = document.createElement('span');
+      var triggerCaret = document.createElement('span');
+      triggerCaret.className = 'tt-swatch-caret';
+      trigger.appendChild(triggerHex);
+      trigger.appendChild(triggerCaret);
+
+      var grid = document.createElement('div');
+      grid.className = 'tt-swatch-grid';
+      grid.style.display = 'none';
+
+      var swatchButtons = [];
       var channels = ['00', '55', 'AA', 'FF'];
       for (var red = 0; red < 4; red++) {
         for (var green = 0; green < 4; green++) {
           for (var blue = 0; blue < 4; blue++) {
-            var hex = '#' + channels[red] + channels[green] + channels[blue];
-            var option = document.createElement('option');
-            option.value = hex;
-            option.textContent = hex;
-            if (hex.toLowerCase() === selectedHex.toLowerCase()) option.selected = true;
-            select.appendChild(option);
+            (function(hex) {
+              var swatch = document.createElement('button');
+              swatch.type = 'button';
+              swatch.className = 'tt-swatch-option';
+              swatch.textContent = hex;
+              swatch.style.backgroundColor = hex;
+              swatch.style.color = contrastTextColor(hex);
+              swatch.setAttribute('data-hex', hex);
+              swatch.addEventListener('click', function() {
+                setValue(hex);
+                setOpen(false);
+                onSelect(hex);
+              });
+              swatchButtons.push({ hex: hex, element: swatch });
+              grid.appendChild(swatch);
+            })('#' + channels[red] + channels[green] + channels[blue]);
           }
         }
       }
+
+      function updateVisual() {
+        trigger.style.backgroundColor = currentHex;
+        trigger.style.color = contrastTextColor(currentHex);
+        triggerHex.textContent = currentHex;
+        triggerCaret.textContent = open ? 'Close ▲' : 'Swatches ▼';
+        for (var i = 0; i < swatchButtons.length; i++) {
+          var item = swatchButtons[i];
+          var isSelected = item.hex.toLowerCase() === currentHex.toLowerCase();
+          item.element.className = isSelected
+            ? 'tt-swatch-option tt-swatch-selected'
+            : 'tt-swatch-option';
+        }
+      }
+
+      function setOpen(nextOpen) {
+        open = nextOpen;
+        grid.style.display = open ? 'grid' : 'none';
+        updateVisual();
+      }
+
+      function setValue(nextHex) {
+        currentHex = quantizedHex(nextHex);
+        updateVisual();
+      }
+
+      trigger.addEventListener('click', function() {
+        setOpen(!open);
+      });
+
+      container.appendChild(trigger);
+      container.appendChild(grid);
+      updateVisual();
+      return { element: container, setValue: setValue };
     }
 
     function quantizedHex(hex) {
@@ -655,13 +739,26 @@ module.exports = function configurePage() {
         }));
         timerList.appendChild(row);
       });
+      if (addTimer) addTimer.disabled = state.timers.length >= 12;
     }
 
     function renderPalette() {
       while (paletteList.firstChild) paletteList.removeChild(paletteList.firstChild);
+      var roleLabels = ['Seconds', 'Minutes', 'Hours'];
       state.palette.forEach(function(entry, index) {
         var row = document.createElement('div');
         row.className = 'tt-row';
+
+        var effective = quantizedHex(entry.hex);
+        var head = document.createElement('div');
+        head.className = 'tt-palette-head';
+        var chip = document.createElement('span');
+        chip.className = 'tt-swatch-chip';
+        chip.style.backgroundColor = effective;
+        head.appendChild(chip);
+        var orderText = '#' + (index + 1) + (index < roleLabels.length ? ' (' + roleLabels[index] + ')' : '');
+        head.appendChild(document.createTextNode(orderText));
+        row.appendChild(head);
 
         var name = document.createElement('input');
         name.type = 'text';
@@ -670,19 +767,18 @@ module.exports = function configurePage() {
         name.addEventListener('change', function() {
           entry.name = name.value.trim() || entry.hex;
           updateStoredState();
+          renderTimers();
         });
         row.appendChild(label('Name', name));
 
-        var select = document.createElement('select');
-        var effective = quantizedHex(entry.hex);
-        colorOptions(select, effective);
-        select.addEventListener('change', function() {
-          entry.hex = select.value;
+        var swatchPicker = createPebbleSwatchPicker(effective, function(chosenHex) {
+          entry.hex = chosenHex;
           hex.value = entry.hex;
           picker.value = entry.hex;
+          chip.style.backgroundColor = entry.hex;
           updateStoredState();
         });
-        row.appendChild(label('Supported Pebble color', select));
+        row.appendChild(label('Supported Pebble color', swatchPicker.element));
 
         var picker = document.createElement('input');
         picker.type = 'color';
@@ -690,10 +786,12 @@ module.exports = function configurePage() {
         picker.addEventListener('change', function() {
           entry.hex = picker.value;
           hex.value = entry.hex;
-          select.value = quantizedHex(entry.hex);
+          var q = quantizedHex(entry.hex);
+          swatchPicker.setValue(q);
+          chip.style.backgroundColor = q;
           updateStoredState();
         });
-        row.appendChild(label('Color swatch', picker));
+        row.appendChild(label('Custom color picker', picker));
 
         var hex = document.createElement('input');
         hex.type = 'text';
@@ -705,33 +803,37 @@ module.exports = function configurePage() {
             return;
           }
           entry.hex = hex.value.charAt(0) === '#' ? hex.value : '#' + hex.value;
-          select.value = quantizedHex(entry.hex);
-          picker.value = select.value;
+          var q = quantizedHex(entry.hex);
+          swatchPicker.setValue(q);
+          picker.value = q;
+          chip.style.backgroundColor = q;
           updateStoredState();
         });
         row.appendChild(label('Hex color', hex));
 
         var controls = document.createElement('div');
         controls.className = 'tt-buttons';
-        var moveUp = button('Up', function() {
+        var moveUp = button('Move Up', function() {
           if (index === 0) return;
           state.palette.splice(index, 1);
           state.palette.splice(index - 1, 0, entry);
           updateStoredState();
           renderPalette();
+          renderTimers();
         });
         moveUp.disabled = index === 0;
         controls.appendChild(moveUp);
-        var moveDown = button('Down', function() {
+        var moveDown = button('Move Down', function() {
           if (index === state.palette.length - 1) return;
           state.palette.splice(index, 1);
           state.palette.splice(index + 1, 0, entry);
           updateStoredState();
           renderPalette();
+          renderTimers();
         });
         moveDown.disabled = index === state.palette.length - 1;
         controls.appendChild(moveDown);
-        var deleteColor = button('Delete color', function() {
+        var deleteColor = button('Remove', function() {
           if (state.palette.length <= 1) return;
           var replacement = state.palette[index === 0 ? 1 : 0].id;
           state.palette.splice(index, 1);
@@ -747,18 +849,18 @@ module.exports = function configurePage() {
         row.appendChild(controls);
         paletteList.appendChild(row);
       });
+      if (addColor) addColor.disabled = state.palette.length >= 64;
     }
 
     var timerHeading = document.createElement('h2');
     timerHeading.textContent = 'Saved Timer Presets';
     timerSection.appendChild(timerHeading);
     timerSection.appendChild(timerList);
-    var addTimer = button('Add timer', function() {
+    addTimer = button('Add timer', function() {
       if (state.timers.length >= 12) return;
       state.timers.push({ seconds: 300, color: state.palette[0].id });
       updateStoredState();
       renderTimers();
-      addTimer.disabled = state.timers.length >= 12;
     });
     addTimer.disabled = state.timers.length >= 12;
     timerSection.appendChild(addTimer);
@@ -768,10 +870,12 @@ module.exports = function configurePage() {
     paletteSection.appendChild(paletteHeading);
     var note = document.createElement('p');
     note.className = 'tt-note';
-    note.textContent = 'Pebble displays 64 colors (2 bits per channel). Custom hex values are quantized down to supported channel levels.';
+    note.textContent = 'Add, remove, or reorder colors below. The first three colors are used in order for Seconds, Minutes, and Hours on segmented borders. Pebble displays 64 colors (2 bits per channel); custom hex values are quantized.';
     paletteSection.appendChild(note);
     paletteSection.appendChild(paletteList);
-    var addColor = button('Add color', function() {
+    var paletteFooter = document.createElement('div');
+    paletteFooter.className = 'tt-buttons';
+    addColor = button('Add color', function() {
       if (state.palette.length >= 64) return;
       var used = {};
       state.palette.forEach(function(entry) { used[entry.id] = true; });
@@ -781,11 +885,10 @@ module.exports = function configurePage() {
       updateStoredState();
       renderPalette();
       renderTimers();
-      addColor.disabled = state.palette.length >= 64;
     });
     addColor.disabled = state.palette.length >= 64;
-    paletteSection.appendChild(addColor);
-    paletteSection.appendChild(button('Restore default palette', function() {
+    paletteFooter.appendChild(addColor);
+    paletteFooter.appendChild(button('Restore default palette', function() {
       var valid = {};
       defaults.palette.forEach(function(entry) { valid[entry.id] = true; });
       state.palette = defaults.palette.map(function(entry) {
@@ -798,9 +901,10 @@ module.exports = function configurePage() {
       renderPalette();
       renderTimers();
     }));
+    paletteSection.appendChild(paletteFooter);
 
-    manager.appendChild(timerSection);
     manager.appendChild(paletteSection);
+    manager.appendChild(timerSection);
     if (state.managerSyncUnavailable) {
       manager.className += ' tt-unavailable';
       var warning = document.createElement('p');
@@ -832,9 +936,13 @@ module.exports = function configurePage() {
       return false;
     }
 
-    if (submit) {
-      if (!placeFontSectionWithTypography()) form.insertBefore(fontSection, submit);
-      form.insertBefore(manager, submit);
+    var submitAnchor = submit;
+    while (submitAnchor && submitAnchor.parentElement !== form) {
+      submitAnchor = submitAnchor.parentElement;
+    }
+    if (submitAnchor) {
+      if (!placeFontSectionWithTypography()) form.insertBefore(fontSection, submitAnchor);
+      form.insertBefore(manager, submitAnchor);
     } else {
       if (!placeFontSectionWithTypography()) form.appendChild(fontSection);
       form.appendChild(manager);

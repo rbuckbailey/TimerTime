@@ -31,6 +31,10 @@ static RingSortMetric s_ring_sort_metric = RING_SORT_PERCENT_COMPLETE;
 static RingDitherStyle s_ring_dither_style = RING_DITHER_BLACK;
 static uint8_t s_ring_dither_percent = 50;
 static uint8_t s_ring_border_width = RING_BORDER_WIDTH_DEFAULT;
+static bool s_timer_segmented = false;
+static StopwatchBorderStyle s_timer_segmented_style = STOPWATCH_BORDER_BLACK_SOLID;
+static RingDirection s_timer_segmented_dir = RING_DIR_CW;
+static bool s_timer_segmented_mono = false;
 static SavedTimer s_saved[MAX_SAVED_TIMERS];
 static int s_saved_count = 0;
 
@@ -38,6 +42,19 @@ static ActiveTimer s_active[MAX_ACTIVE_TIMERS];
 static int s_active_count = 0;
 static uint32_t s_next_timer_id = 1;
 static int s_featured_active_idx = -1;
+
+// Stopwatch settings and state
+static bool s_stopwatch_enabled = true;
+static bool s_stopwatch_ms_enabled = false;
+static StopwatchRingOrder s_stopwatch_ring_order = STOPWATCH_RING_SECONDS_OUTER;
+static bool s_stopwatch_mono_border = false;
+static StopwatchBorderStyle s_stopwatch_border_style = STOPWATCH_BORDER_BLACK_SOLID;
+static StopwatchState s_stopwatch = {0};
+static bool s_featured_is_stopwatch = false;
+static bool s_timer_action_is_stopwatch = false;
+static bool s_border_shows_stopwatch = false;
+static AppTimer *s_stopwatch_ms_timer = NULL;
+static uint32_t s_stopwatch_last_drawn_sec = 0;
 
 static AppScreenState s_screen = SCREEN_SELECT;
 
@@ -49,6 +66,12 @@ static float s_select_rotation_velocity = 0.0f;
 static AppTimer *s_select_animation_timer;
 static bool s_select_action_menu_open = false;
 static bool s_select_suppress_repeats = false;
+static uint16_t s_select_timeout_sec = SELECT_TIMEOUT_DEFAULT;
+static uint16_t s_select_idle_sec = 0;
+
+static void reset_select_idle_timeout(void) {
+  s_select_idle_sec = 0;
+}
 
 // Creator / Editor state
 static CreatorField s_creator_field = CREATOR_FIELD_MINUTES;
@@ -84,6 +107,7 @@ static bool s_touch_single_tap_dismiss = false;
 
 #if defined(PBL_TOUCH)
 static GRect s_running_touch_bounds[MAX_ACTIVE_TIMERS];
+static GRect s_stopwatch_touch_bounds;
 static GRect s_screen_bounds;
 static bool s_touch_is_down = false;
 static bool s_touch_non_navigational = false;
@@ -114,11 +138,138 @@ static void alarm_flash_timeout(void *context) {
   mark_canvas_dirty();
 }
 
+static void update_stopwatch_ms_timer(void);
+
+static void save_stopwatch_state(void) {
+  if (s_stopwatch.is_active) {
+    persist_write_data(PERSIST_KEY_STOPWATCH_STATE, &s_stopwatch, sizeof(s_stopwatch));
+  } else {
+    persist_delete(PERSIST_KEY_STOPWATCH_STATE);
+  }
+}
+
+static uint64_t stopwatch_get_elapsed_ms(const StopwatchState *sw,
+                                         time_t now_sec, uint16_t now_ms) {
+  if (!sw->is_active) return 0;
+  if (sw->is_paused) return sw->elapsed_ms;
+  int64_t diff_ms = ((int64_t)now_sec - (int64_t)sw->start_sec) * 1000LL +
+                    ((int64_t)now_ms - (int64_t)sw->start_ms);
+  if (diff_ms < 0) diff_ms = 0;
+  return sw->elapsed_ms + (uint64_t)diff_ms;
+}
+
+static uint64_t stopwatch_get_elapsed_ms_now(void) {
+  if (!s_stopwatch.is_active) return 0;
+  if (s_stopwatch.is_paused) return s_stopwatch.elapsed_ms;
+  time_t now_sec = 0;
+  uint16_t now_ms = 0;
+  time_ms(&now_sec, &now_ms);
+  return stopwatch_get_elapsed_ms(&s_stopwatch, now_sec, now_ms);
+}
+
+static uint8_t stopwatch_frac_digits(bool for_lap) {
+  if (!s_stopwatch_ms_enabled) return 0;
+  return (for_lap || s_stopwatch.is_paused) ? 3 : 2;
+}
+
+static bool should_draw_stopwatch_borders(void) {
+  if (s_screen == SCREEN_CREATOR || s_alarm_ringing) return false;
+  if (!s_stopwatch.is_active) return false;
+  if (s_active_count == 0) return true;
+  return s_border_shows_stopwatch;
+}
+
+static int get_featured_active_index(time_t now);
+static uint32_t get_remaining_sec(const ActiveTimer *t, time_t now);
+
+static bool get_segmented_timer_display(time_t now, uint32_t *out_sec,
+                                        GColor *out_color, bool *out_force_full) {
+  if (s_alarm_ringing && s_alarm_timer_valid) {
+    *out_sec = 0;
+    *out_force_full = true;
+    *out_color = (s_alarm_flash_enabled && s_alarm_flash_active)
+      ? GColorWhite : palette_get_color(&s_settings, s_alarm_color_idx);
+    return true;
+  }
+  if (s_screen == SCREEN_CREATOR) {
+    *out_sec = (uint32_t)(s_edit_hours * 3600 + s_edit_minutes * 60 + s_edit_seconds);
+    *out_force_full = false;
+    *out_color = palette_get_color(&s_settings, s_edit_color_idx);
+    return true;
+  }
+  if (s_active_count > 0) {
+    int idx = get_featured_active_index(now);
+    if (idx >= 0 && idx < s_active_count) {
+      *out_sec = get_remaining_sec(&s_active[idx], now);
+      *out_force_full = false;
+      *out_color = palette_get_color(&s_settings, s_active[idx].color_idx);
+      return true;
+    }
+  }
+  return false;
+}
+
+static int get_background_ring_count(void) {
+  if (should_draw_stopwatch_borders()) {
+    uint32_t elapsed_sec = (uint32_t)(stopwatch_get_elapsed_ms_now() / 1000ULL);
+    return render_stopwatch_ring_count(elapsed_sec);
+  }
+  if (s_timer_segmented) {
+    uint32_t sec = 0;
+    GColor color = GColorWhite;
+    bool force_full = false;
+    if (get_segmented_timer_display(time(NULL), &sec, &color, &force_full)) {
+      return force_full ? 1 : render_stopwatch_ring_count(sec);
+    }
+    return 0;
+  }
+  return s_active_count;
+}
+
+static void stopwatch_ms_tick(void *context) {
+  (void)context;
+  s_stopwatch_ms_timer = NULL;
+  if (!s_stopwatch_ms_enabled || !s_stopwatch.is_active || s_stopwatch.is_paused ||
+      s_screen != SCREEN_RUNNING || s_alarm_ringing) {
+    return;
+  }
+
+  uint64_t elapsed_ms = stopwatch_get_elapsed_ms_now();
+  uint32_t cur_sec = (uint32_t)(elapsed_ms / 1000ULL);
+  if (cur_sec != s_stopwatch_last_drawn_sec) {
+    s_stopwatch_last_drawn_sec = cur_sec;
+    mark_canvas_dirty();
+  } else {
+    mark_animation_frame_dirty();
+  }
+
+  s_stopwatch_ms_timer = app_timer_register(50, stopwatch_ms_tick, NULL);
+}
+
+static void update_stopwatch_ms_timer(void) {
+  bool needed = s_stopwatch_ms_enabled && s_stopwatch.is_active &&
+    !s_stopwatch.is_paused && s_screen == SCREEN_RUNNING && !s_alarm_ringing;
+  if (needed && !s_stopwatch_ms_timer) {
+    s_stopwatch_ms_timer = app_timer_register(50, stopwatch_ms_tick, NULL);
+  } else if (!needed && s_stopwatch_ms_timer) {
+    app_timer_cancel(s_stopwatch_ms_timer);
+    s_stopwatch_ms_timer = NULL;
+  }
+}
+
 static void show_running_timers(void) {
-  if (s_active_count <= 0) return;
+  if (s_active_count <= 0 && !s_stopwatch.is_active) return;
   s_timer_action_menu_open = false;
   s_timer_action_idx = -1;
+  s_timer_action_is_stopwatch = false;
+  if (s_active_count == 0 && s_stopwatch.is_active) {
+    s_featured_is_stopwatch = true;
+    s_border_shows_stopwatch = true;
+  } else {
+    s_border_shows_stopwatch = s_featured_is_stopwatch && s_stopwatch.is_active;
+  }
   s_screen = SCREEN_RUNNING;
+  update_stopwatch_ms_timer();
   mark_canvas_dirty();
 }
 
@@ -141,8 +292,13 @@ static uint32_t get_remaining_sec(const ActiveTimer *t, time_t now) {
   return (uint32_t)(t->target_ts - now);
 }
 
+static bool has_running_items(void) {
+  return s_active_count > 0 || s_stopwatch.is_active;
+}
+
 static int select_item_count(void) {
-  return s_saved_count + 1 + (s_active_count > 0 ? 1 : 0);
+  return s_saved_count + 1 + (has_running_items() ? 1 : 0) +
+    (s_stopwatch_enabled ? 1 : 0);
 }
 
 static int select_view_timers_index(void) {
@@ -150,7 +306,15 @@ static int select_view_timers_index(void) {
 }
 
 static bool select_item_is_view_timers(int index) {
-  return s_active_count > 0 && index == select_view_timers_index();
+  return has_running_items() && index == select_view_timers_index();
+}
+
+static int select_stopwatch_index(void) {
+  return s_saved_count + 1 + (has_running_items() ? 1 : 0);
+}
+
+static bool select_item_is_stopwatch(int index) {
+  return s_stopwatch_enabled && index == select_stopwatch_index();
 }
 
 #define SELECT_ROTATION_INTERVAL_MS 20
@@ -240,6 +404,7 @@ static void start_alarm(const ActiveTimer *timer, time_t now) {
   stop_alarm_flash();
   s_timer_action_menu_open = false;
   s_timer_action_idx = -1;
+  s_timer_action_is_stopwatch = false;
   s_alarm_timer_valid = timer != NULL;
   if (timer) {
     s_alarm_timer = *timer;
@@ -247,9 +412,15 @@ static void start_alarm(const ActiveTimer *timer, time_t now) {
   }
   s_alarm_started_at = now;
   s_alarm_ringing = true;
+  update_stopwatch_ms_timer();
   play_alarm_vibration();
   mark_canvas_dirty();
 }
+
+typedef struct {
+  bool is_stopwatch;
+  int timer_idx;
+} RunningItem;
 
 static void get_active_timer_order(time_t now, int *order) {
   for (int i = 0; i < s_active_count; i++) order[i] = i;
@@ -266,6 +437,23 @@ static void get_active_timer_order(time_t now, int *order) {
   }
 }
 
+static int build_running_items(time_t now, RunningItem *items) {
+  int count = 0;
+  int order[MAX_ACTIVE_TIMERS];
+  get_active_timer_order(now, order);
+  for (int i = 0; i < s_active_count; i++) {
+    items[count].is_stopwatch = false;
+    items[count].timer_idx = order[i];
+    count++;
+  }
+  if (s_stopwatch.is_active) {
+    items[count].is_stopwatch = true;
+    items[count].timer_idx = -1;
+    count++;
+  }
+  return count;
+}
+
 static int get_featured_active_index(time_t now) {
   if (s_active_count <= 0) return -1;
   if (s_featured_active_idx >= 0 && s_featured_active_idx < s_active_count) {
@@ -278,18 +466,133 @@ static int get_featured_active_index(time_t now) {
   return order[0];
 }
 
-static void move_featured_timer(int direction, time_t now) {
-  if (s_active_count < 2) return;
-  int order[MAX_ACTIVE_TIMERS];
-  get_active_timer_order(now, order);
-  int selected_idx = get_featured_active_index(now);
+static RunningItem get_featured_running_item(time_t now) {
+  if (s_featured_is_stopwatch && s_stopwatch.is_active) {
+    return (RunningItem){ .is_stopwatch = true, .timer_idx = -1 };
+  }
+  if (s_active_count > 0) {
+    s_featured_is_stopwatch = false;
+    return (RunningItem){ .is_stopwatch = false, .timer_idx = get_featured_active_index(now) };
+  }
+  if (s_stopwatch.is_active) {
+    s_featured_is_stopwatch = true;
+    return (RunningItem){ .is_stopwatch = true, .timer_idx = -1 };
+  }
+  return (RunningItem){ .is_stopwatch = false, .timer_idx = -1 };
+}
+
+static void move_featured_item(int direction, time_t now) {
+  RunningItem items[MAX_ACTIVE_TIMERS + 1];
+  int total = build_running_items(now, items);
+  if (total < 2) return;
+  RunningItem featured = get_featured_running_item(now);
   int selected_pos = 0;
-  while (selected_pos < s_active_count && order[selected_pos] != selected_idx) {
+  while (selected_pos < total) {
+    if (items[selected_pos].is_stopwatch == featured.is_stopwatch &&
+        (featured.is_stopwatch || items[selected_pos].timer_idx == featured.timer_idx)) {
+      break;
+    }
     selected_pos++;
   }
-  if (selected_pos >= s_active_count) selected_pos = 0;
-  int next_pos = (selected_pos + direction + s_active_count) % s_active_count;
-  s_featured_active_idx = order[next_pos];
+  if (selected_pos >= total) selected_pos = 0;
+  int next_pos = (selected_pos + direction + total) % total;
+  if (items[next_pos].is_stopwatch) {
+    s_featured_is_stopwatch = true;
+    s_border_shows_stopwatch = true;
+  } else {
+    s_featured_is_stopwatch = false;
+    s_featured_active_idx = items[next_pos].timer_idx;
+    s_border_shows_stopwatch = false;
+  }
+}
+
+static void open_or_start_stopwatch(void) {
+  stop_select_animation(true);
+  s_select_action_menu_open = false;
+  s_creator_palette_open = false;
+  s_timer_action_menu_open = false;
+  s_timer_action_idx = -1;
+  s_timer_action_is_stopwatch = false;
+
+  if (!s_stopwatch.is_active) {
+    time_t now_sec = 0;
+    uint16_t now_ms = 0;
+    time_ms(&now_sec, &now_ms);
+    s_stopwatch.is_active = true;
+    s_stopwatch.is_paused = false;
+    s_stopwatch.start_sec = now_sec;
+    s_stopwatch.start_ms = now_ms;
+    s_stopwatch.elapsed_ms = 0;
+    s_stopwatch.last_lap_ms = 0;
+    s_stopwatch.lap_count = 0;
+    s_stopwatch_last_drawn_sec = 0;
+    save_stopwatch_state();
+  }
+
+  s_featured_is_stopwatch = true;
+  s_border_shows_stopwatch = true;
+  s_screen = SCREEN_RUNNING;
+  update_stopwatch_ms_timer();
+  mark_canvas_dirty();
+}
+
+static void toggle_stopwatch(void) {
+  if (!s_stopwatch.is_active) return;
+  time_t now_sec = 0;
+  uint16_t now_ms = 0;
+  time_ms(&now_sec, &now_ms);
+  if (s_stopwatch.is_paused) {
+    s_stopwatch.start_sec = now_sec;
+    s_stopwatch.start_ms = now_ms;
+    s_stopwatch.is_paused = false;
+  } else {
+    s_stopwatch.elapsed_ms = stopwatch_get_elapsed_ms(&s_stopwatch, now_sec, now_ms);
+    s_stopwatch.is_paused = true;
+  }
+  save_stopwatch_state();
+  update_stopwatch_ms_timer();
+  mark_canvas_dirty();
+}
+
+static void record_stopwatch_lap(void) {
+  if (!s_stopwatch.is_active) return;
+  s_stopwatch.last_lap_ms = stopwatch_get_elapsed_ms_now();
+  s_stopwatch.lap_count++;
+  vibes_short_pulse();
+  save_stopwatch_state();
+  mark_canvas_dirty();
+}
+
+static void reset_stopwatch(void) {
+  if (!s_stopwatch.is_active) return;
+  s_stopwatch.is_paused = true;
+  s_stopwatch.elapsed_ms = 0;
+  s_stopwatch.last_lap_ms = 0;
+  s_stopwatch.lap_count = 0;
+  s_stopwatch_last_drawn_sec = 0;
+  save_stopwatch_state();
+  update_stopwatch_ms_timer();
+  mark_canvas_dirty();
+}
+
+static void close_stopwatch(void) {
+  s_timer_action_menu_open = false;
+  s_timer_action_idx = -1;
+  s_timer_action_is_stopwatch = false;
+  memset(&s_stopwatch, 0, sizeof(s_stopwatch));
+  s_featured_is_stopwatch = false;
+  s_border_shows_stopwatch = false;
+  save_stopwatch_state();
+  if (s_active_count == 0) {
+    s_featured_active_idx = -1;
+    s_screen = SCREEN_SELECT;
+    s_select_index = 0;
+    s_select_action_menu_open = false;
+    reset_select_idle_timeout();
+    sync_select_rotation();
+  }
+  update_stopwatch_ms_timer();
+  mark_canvas_dirty();
 }
 
 static bool duration_exists_in_saved(uint32_t sec) {
@@ -416,8 +719,12 @@ static void start_timer_instance(uint32_t duration_sec, uint8_t color_idx, bool 
   s_editing_active_idx = -1;
   s_editing_saved_idx = -1;
   s_featured_active_idx = -1;
+  s_featured_is_stopwatch = false;
+  s_border_shows_stopwatch = false;
   s_timer_action_menu_open = false;
+  s_timer_action_is_stopwatch = false;
   s_screen = SCREEN_RUNNING;
+  update_stopwatch_ms_timer();
 
   storage_save_all(&s_settings, s_saved, s_saved_count, s_active, s_active_count);
   storage_schedule_next_wakeup(s_active, s_active_count);
@@ -447,6 +754,7 @@ static void stop_alarm(void) {
   s_alarm_ringing = false;
   s_alarm_timer_valid = false;
   vibes_cancel();
+  update_stopwatch_ms_timer();
   mark_canvas_dirty();
 }
 
@@ -513,11 +821,19 @@ static void remove_active_timer(int idx) {
   if (s_active_count == 0) {
     s_featured_active_idx = -1;
     s_timer_action_menu_open = false;
-    s_screen = SCREEN_SELECT;
-    s_select_index = 0;
-    s_select_action_menu_open = false;
-    sync_select_rotation();
+    s_timer_action_is_stopwatch = false;
+    if (s_stopwatch.is_active) {
+      s_featured_is_stopwatch = true;
+      s_border_shows_stopwatch = true;
+    } else {
+      s_screen = SCREEN_SELECT;
+      s_select_index = 0;
+      s_select_action_menu_open = false;
+      reset_select_idle_timeout();
+      sync_select_rotation();
+    }
   }
+  update_stopwatch_ms_timer();
   storage_save_all(&s_settings, s_saved, s_saved_count, s_active, s_active_count);
   storage_schedule_next_wakeup(s_active, s_active_count);
   mark_canvas_dirty();
@@ -537,6 +853,7 @@ static void open_creator_new(void) {
   s_show_zero_warning = false;
   s_prompt_save_or_once = false;
   s_screen = SCREEN_CREATOR;
+  update_stopwatch_ms_timer();
   mark_canvas_dirty();
 }
 
@@ -555,6 +872,7 @@ static void open_creator_edit_saved(int saved_idx) {
   s_show_zero_warning = false;
   s_prompt_save_or_once = false;
   s_screen = SCREEN_CREATOR;
+  update_stopwatch_ms_timer();
   mark_canvas_dirty();
 }
 
@@ -573,6 +891,7 @@ static void open_creator_edit_active(int active_idx) {
   s_show_zero_warning = false;
   s_prompt_save_or_once = false;
   s_screen = SCREEN_CREATOR;
+  update_stopwatch_ms_timer();
   mark_canvas_dirty();
 }
 
@@ -594,7 +913,7 @@ static void format_short_label(uint32_t sec, char *buf, size_t len) {
   }
 }
 
-#define SELECT_LABEL_MAX (MAX_SAVED_TIMERS + 2)
+#define SELECT_LABEL_MAX (MAX_SAVED_TIMERS + 3)
 #define SELECT_LABEL_GAP 3
 #define SELECT_FONT_MIN_HEIGHT 18
 
@@ -604,6 +923,7 @@ typedef struct {
   GColor color;
   int half_diagonal;
   bool view_timers;
+  bool is_stopwatch;
 } SelectLabel;
 
 typedef struct {
@@ -611,6 +931,7 @@ typedef struct {
   bool has_custom_font;
   bool all_labels_fit;
   bool has_view_timers;
+  bool has_stopwatch;
   DigitFontStyle font_style;
   uint8_t custom_font_size_percent;
   GRect inner_bounds;
@@ -684,6 +1005,11 @@ static GSize measure_select_label(const SelectLabel *label, int font_height,
     if (icon_h < 18) icon_h = 18;
     int icon_w = (icon_h * 4) / 3;
     return GSize(icon_w, icon_h);
+  }
+  if (label->is_stopwatch) {
+    int icon_size = (font_height * 4) / 5;
+    if (icon_size < 18) icon_size = 18;
+    return GSize(icon_size, icon_size);
   }
   return render_select_text_size(label->text, font_height, style);
 }
@@ -821,6 +1147,10 @@ static void draw_select_label(GContext *ctx, const SelectLabel *label, int font_
     graphics_context_set_stroke_width(ctx, 1);
     return;
   }
+  if (label->is_stopwatch) {
+    render_stopwatch_icon(ctx, box, color, real_light);
+    return;
+  }
 
   render_select_text(ctx, label->text, box, font_height, style, color, real_light);
 }
@@ -850,19 +1180,21 @@ static void draw_device_popup_shape(GContext *ctx, GRect bounds, GColor fill,
 
 static void draw_select_screen(GContext *ctx, GRect bounds) {
   GPoint center = grect_center_point(&bounds);
-  GRect inner_bounds = render_rings_get_inner_bounds(bounds, s_active_count, false);
+  GRect inner_bounds = render_rings_get_inner_bounds(bounds, get_background_ring_count(), false);
   int min_dimension = inner_bounds.size.w < inner_bounds.size.h
     ? inner_bounds.size.w : inner_bounds.size.h;
   int safe_radius = min_dimension / 2;
   int total_items = select_item_count();
   DigitFontStyle font_style = (DigitFontStyle)s_settings.font_style;
   bool has_custom_font = render_digits_has_custom_font();
+  bool show_view_timers = has_running_items();
   SelectLayoutCache *layout = &s_select_layout;
   bool layout_changed = !layout->valid ||
     !grect_equal(&layout->inner_bounds, &inner_bounds) ||
     layout->safe_radius != safe_radius ||
     layout->total_items != total_items ||
-    layout->has_view_timers != (s_active_count > 0) ||
+    layout->has_view_timers != show_view_timers ||
+    layout->has_stopwatch != s_stopwatch_enabled ||
     layout->font_style != font_style ||
     layout->has_custom_font != has_custom_font ||
     layout->custom_font_size_percent != s_imported_font_size_percent;
@@ -879,16 +1211,18 @@ static void draw_select_screen(GContext *ctx, GRect bounds) {
     layout->inner_bounds = inner_bounds;
     layout->safe_radius = safe_radius;
     layout->total_items = total_items;
-    layout->has_view_timers = s_active_count > 0;
+    layout->has_view_timers = show_view_timers;
+    layout->has_stopwatch = s_stopwatch_enabled;
     layout->selected = s_select_index;
     layout->font_style = font_style;
     layout->has_custom_font = has_custom_font;
     layout->custom_font_size_percent = s_imported_font_size_percent;
     for (int i = 0; i < total_items; i++) {
       layout->labels[i].view_timers = select_item_is_view_timers(i);
+      layout->labels[i].is_stopwatch = select_item_is_stopwatch(i);
       if (i == 0) {
         snprintf(layout->labels[i].text, sizeof(layout->labels[i].text), "+");
-      } else if (layout->labels[i].view_timers) {
+      } else if (layout->labels[i].view_timers || layout->labels[i].is_stopwatch) {
         layout->labels[i].text[0] = '\0';
       } else {
         SavedTimer *timer = &s_saved[i - 1];
@@ -916,7 +1250,7 @@ static void draw_select_screen(GContext *ctx, GRect bounds) {
   }
 
   for (int i = 0; i < total_items; i++) {
-    if (i == 0 || layout->labels[i].view_timers) {
+    if (i == 0 || layout->labels[i].view_timers || layout->labels[i].is_stopwatch) {
       layout->labels[i].color = GColorWhite;
     } else {
       layout->labels[i].color = palette_get_color(&s_settings, s_saved[i - 1].color_idx);
@@ -1254,6 +1588,90 @@ static void draw_creator_screen(GContext *ctx, GRect bounds) {
   if (s_creator_palette_open) draw_creator_palette(ctx, bounds);
 }
 
+static void measure_stopwatch_row_layout(uint64_t elapsed_ms, uint8_t frac_digits,
+                                         GSize max_size, int fixed_hour_digits,
+                                         bool with_icon, int *out_icon_size,
+                                         int *out_icon_gap, GSize *out_digits_size) {
+  if (!with_icon) {
+    *out_icon_size = 0;
+    *out_icon_gap = 0;
+    *out_digits_size = render_stopwatch_digits_size(elapsed_ms, frac_digits,
+                                                    max_size, fixed_hour_digits);
+    return;
+  }
+
+  int gap = max_size.h >= 24 ? 4 : 3;
+  int est_icon = (max_size.h * 3) / 4;
+  if (est_icon < 10) est_icon = 10;
+  if (est_icon > max_size.h) est_icon = max_size.h;
+  if (est_icon + gap >= max_size.w) {
+    est_icon = max_size.w / 4;
+    if (est_icon < 8) est_icon = 8;
+  }
+
+  int digit_max_w = max_size.w - est_icon - gap;
+  if (digit_max_w < 1) {
+    *out_icon_size = 0;
+    *out_icon_gap = 0;
+    *out_digits_size = GSize(0, 0);
+    return;
+  }
+
+  GSize dsize = render_stopwatch_digits_size(elapsed_ms, frac_digits,
+                                             GSize(digit_max_w, max_size.h),
+                                             fixed_hour_digits);
+  if (dsize.w < 1 || dsize.h < 1) {
+    *out_icon_size = 0;
+    *out_icon_gap = 0;
+    *out_digits_size = GSize(0, 0);
+    return;
+  }
+
+  int icon_size = dsize.h;
+  if (icon_size < 10) icon_size = 10;
+  if (icon_size > max_size.h) icon_size = max_size.h;
+  if (icon_size != est_icon && max_size.w - icon_size - gap > 0) {
+    dsize = render_stopwatch_digits_size(elapsed_ms, frac_digits,
+                                         GSize(max_size.w - icon_size - gap, max_size.h),
+                                         fixed_hour_digits);
+    if (dsize.h > 0 && dsize.h < icon_size) {
+      icon_size = dsize.h < 10 ? 10 : dsize.h;
+    }
+  }
+  *out_icon_size = icon_size;
+  *out_icon_gap = gap;
+  *out_digits_size = dsize;
+}
+
+static void draw_stopwatch_row(GContext *ctx, uint64_t elapsed_ms, uint8_t frac_digits,
+                               GRect box, GColor color, bool real_light,
+                               int fixed_hour_digits, bool with_icon) {
+  if (!with_icon) {
+    render_stopwatch_digits(ctx, elapsed_ms, frac_digits, box,
+                            (DigitFontStyle)s_settings.font_style, color,
+                            real_light, fixed_hour_digits);
+    return;
+  }
+
+  int icon_size = 0;
+  int icon_gap = 0;
+  GSize dsize = GSize(0, 0);
+  measure_stopwatch_row_layout(elapsed_ms, frac_digits, box.size, fixed_hour_digits,
+                               true, &icon_size, &icon_gap, &dsize);
+  if (dsize.w < 1 || dsize.h < 1) return;
+
+  int total_w = icon_size + icon_gap + dsize.w;
+  int start_x = box.origin.x + (box.size.w - total_w) / 2;
+  int icon_y = box.origin.y + (box.size.h - icon_size) / 2;
+  render_stopwatch_icon(ctx, GRect(start_x, icon_y, icon_size, icon_size),
+                        color, real_light);
+  render_stopwatch_digits(ctx, elapsed_ms, frac_digits,
+                          GRect(start_x + icon_size + icon_gap, box.origin.y,
+                                dsize.w, box.size.h),
+                          (DigitFontStyle)s_settings.font_style, color,
+                          real_light, fixed_hour_digits);
+}
+
 #if defined(PBL_ROUND)
 static GRect fit_running_box_to_circle(uint32_t seconds, GRect box,
                                       GPoint center, int radius, int hour_digits) {
@@ -1284,6 +1702,40 @@ static GRect fit_running_box_to_circle(uint32_t seconds, GRect box,
   box.size.w = 0;
   return box;
 }
+
+static GRect fit_stopwatch_box_to_circle(uint64_t elapsed_ms, uint8_t frac_digits,
+                                         GRect box, GPoint center, int radius,
+                                         int hour_digits, bool with_icon) {
+  for (int width = box.size.w; width > 0; width--) {
+    int icon_size = 0;
+    int icon_gap = 0;
+    GSize digits = GSize(0, 0);
+    measure_stopwatch_row_layout(elapsed_ms, frac_digits, GSize(width, box.size.h),
+                                 hour_digits, with_icon, &icon_size, &icon_gap, &digits);
+    if (digits.w < 1 || digits.h < 1) continue;
+
+    int total_w = (with_icon ? icon_size + icon_gap : 0) + digits.w;
+    int total_h = icon_size > digits.h ? icon_size : digits.h;
+    int glyph_top = box.origin.y + (box.size.h - total_h) / 2;
+    int glyph_bottom = glyph_top + total_h - 1;
+    int top_offset = glyph_top - center.y;
+    if (top_offset < 0) top_offset = -top_offset;
+    int bottom_offset = glyph_bottom - center.y;
+    if (bottom_offset < 0) bottom_offset = -bottom_offset;
+    int max_offset = top_offset > bottom_offset ? top_offset : bottom_offset;
+    if (max_offset >= radius) continue;
+
+    float remaining = (float)(radius * radius - max_offset * max_offset);
+    int arc_width = (int)(2.0f * sqrtf(remaining)) - 2;
+    if (total_w <= arc_width) {
+      box.size.w = width;
+      box.origin.x = center.x - width / 2;
+      return box;
+    }
+  }
+  box.size.w = 0;
+  return box;
+}
 #endif
 
 static GColor get_primary_tint_color(void) {
@@ -1301,14 +1753,44 @@ static GRect running_action_menu_bounds(GPoint center) {
   return GRect(center.x - 58, center.y - 58, 116, 116);
 }
 
+static void format_stopwatch_lap_text(uint16_t lap_num, uint64_t lap_ms,
+                                      bool show_ms, char *buf, size_t len) {
+  uint32_t total_sec = (uint32_t)(lap_ms / 1000ULL);
+  uint32_t ms = (uint32_t)(lap_ms % 1000ULL);
+  uint32_t hrs = total_sec / 3600;
+  uint32_t mins = (total_sec % 3600) / 60;
+  uint32_t secs = total_sec % 60;
+  if (hrs > 0) {
+    if (show_ms) {
+      snprintf(buf, len, "L%u %lu:%02lu:%02lu.%03lu", (unsigned)lap_num,
+               (unsigned long)hrs, (unsigned long)mins, (unsigned long)secs,
+               (unsigned long)ms);
+    } else {
+      snprintf(buf, len, "L%u %lu:%02lu:%02lu", (unsigned)lap_num,
+               (unsigned long)hrs, (unsigned long)mins, (unsigned long)secs);
+    }
+  } else {
+    if (show_ms) {
+      snprintf(buf, len, "L%u %lu:%02lu.%03lu", (unsigned)lap_num,
+               (unsigned long)mins, (unsigned long)secs, (unsigned long)ms);
+    } else {
+      snprintf(buf, len, "L%u %lu:%02lu", (unsigned)lap_num,
+               (unsigned long)mins, (unsigned long)secs);
+    }
+  }
+}
+
 static void draw_running_screen(GContext *ctx, GRect bounds, time_t now) {
-  if (s_active_count <= 0) return;
+  RunningItem items[MAX_ACTIVE_TIMERS + 1];
+  int total_running = build_running_items(now, items);
+  if (total_running <= 0) return;
 
 #if defined(PBL_TOUCH)
   memset(s_running_touch_bounds, 0, sizeof(s_running_touch_bounds));
+  s_stopwatch_touch_bounds = GRectZero;
 #endif
   GPoint center = grect_center_point(&bounds);
-  GRect inner_bounds = render_rings_get_inner_bounds(bounds, s_active_count, false);
+  GRect inner_bounds = render_rings_get_inner_bounds(bounds, get_background_ring_count(), false);
 #if defined(PBL_ROUND)
   int circle_radius = (inner_bounds.size.w < inner_bounds.size.h
     ? inner_bounds.size.w : inner_bounds.size.h) / 2 - 6;
@@ -1321,57 +1803,111 @@ static void draw_running_screen(GContext *ctx, GRect bounds, time_t now) {
 #else
   GRect content = grect_inset(inner_bounds, GEdgeInsets(6));
 #endif
-  int order[MAX_ACTIVE_TIMERS];
-  get_active_timer_order(now, order);
-  int featured_idx = get_featured_active_index(now);
-  int featured_pos = 0;
-  while (featured_pos < s_active_count && order[featured_pos] != featured_idx) {
-    featured_pos++;
-  }
-  if (featured_pos >= s_active_count) featured_pos = 0;
-  featured_idx = order[featured_pos];
-  ActiveTimer *feat = &s_active[featured_idx];
+  RunningItem featured = get_featured_running_item(now);
+  uint64_t sw_elapsed_ms = s_stopwatch.is_active ? stopwatch_get_elapsed_ms_now() : 0;
+  uint8_t sw_frac = stopwatch_frac_digits(false);
 
-  uint32_t feat_rem = get_remaining_sec(feat, now);
-  GColor feat_col = feat->is_paused ? GColorDarkGray : get_primary_tint_color();
-  bool feat_real_light = s_lcd_real_light && !feat->is_paused;
-
-  if (s_active_count == 1) {
+  if (total_running == 1) {
+    if (featured.is_stopwatch) {
+      GColor sw_col = s_stopwatch.is_paused ? GColorDarkGray : get_primary_tint_color();
+      bool sw_real_light = s_lcd_real_light && !s_stopwatch.is_paused;
+      bool has_lap = s_stopwatch.lap_count > 0;
 #if defined(PBL_ROUND)
-    GRect main_box = GRect(center.x - circle_radius,
-                           center.y - circle_radius / 2,
-                           circle_radius * 2, circle_radius);
-    main_box = fit_running_box_to_circle(feat_rem, main_box, center, circle_radius, -1);
+      int main_h = has_lap ? (circle_radius * 3) / 4 : circle_radius;
+      int main_y = has_lap ? (center.y - main_h / 2 - 12) : (center.y - main_h / 2);
+      GRect main_box = GRect(center.x - circle_radius, main_y,
+                             circle_radius * 2, main_h);
+      main_box = fit_stopwatch_box_to_circle(sw_elapsed_ms, sw_frac, main_box,
+                                             center, circle_radius, -1, false);
 #else
-    GRect main_box = content;
+      GRect main_box = has_lap
+        ? GRect(content.origin.x, content.origin.y, content.size.w, (content.size.h * 2) / 3)
+        : content;
 #endif
-    if (main_box.size.w > 0) {
+      if (main_box.size.w > 0) {
 #if defined(PBL_TOUCH)
-      s_running_touch_bounds[featured_idx] = main_box;
+        s_stopwatch_touch_bounds = main_box;
 #endif
-      render_time_digits(ctx, feat_rem, main_box,
-                         (DigitFontStyle)s_settings.font_style, feat_col,
-                         feat_real_light);
+        draw_stopwatch_row(ctx, sw_elapsed_ms, sw_frac, main_box, sw_col,
+                           sw_real_light, -1, false);
+      }
+      if (has_lap) {
+        char lap_buf[32];
+        format_stopwatch_lap_text(s_stopwatch.lap_count, s_stopwatch.last_lap_ms,
+                                  s_stopwatch_ms_enabled, lap_buf, sizeof(lap_buf));
+        GColor lap_col = palette_get_color(&s_settings, s_settings.palette_order[0]);
+        if (lap_col.argb == GColorBlack.argb) lap_col = GColorLightGray;
+        graphics_context_set_text_color(ctx, lap_col);
+        int lap_y = main_box.origin.y + main_box.size.h + 2;
+        GRect lap_box = GRect(content.origin.x, lap_y, content.size.w, 22);
+        graphics_draw_text(ctx, lap_buf, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+                           lap_box, GTextOverflowModeTrailingEllipsis,
+                           GTextAlignmentCenter, NULL);
+      }
+    } else {
+      int featured_idx = featured.timer_idx;
+      ActiveTimer *feat = &s_active[featured_idx];
+      uint32_t feat_rem = get_remaining_sec(feat, now);
+      GColor feat_col = feat->is_paused ? GColorDarkGray : get_primary_tint_color();
+      bool feat_real_light = s_lcd_real_light && !feat->is_paused;
+#if defined(PBL_ROUND)
+      GRect main_box = GRect(center.x - circle_radius,
+                             center.y - circle_radius / 2,
+                             circle_radius * 2, circle_radius);
+      main_box = fit_running_box_to_circle(feat_rem, main_box, center, circle_radius, -1);
+#else
+      GRect main_box = content;
+#endif
+      if (main_box.size.w > 0) {
+#if defined(PBL_TOUCH)
+        s_running_touch_bounds[featured_idx] = main_box;
+#endif
+        render_time_digits(ctx, feat_rem, main_box,
+                           (DigitFontStyle)s_settings.font_style, feat_col,
+                           feat_real_light);
+      }
     }
   } else {
     int row_gap = 2;
-    int usable_height = content.size.h - row_gap * (s_active_count - 1);
-    int row_unit = usable_height / (s_active_count + 1);
+    int usable_height = content.size.h - row_gap * (total_running - 1);
+    int row_unit = usable_height / (total_running + 1);
     if (row_unit < 1) row_unit = 1;
     int featured_height = row_unit * 2;
     GRect featured_box = GRect(content.origin.x, content.origin.y,
                                content.size.w, featured_height);
+
+    if (featured.is_stopwatch) {
+      GColor feat_col = s_stopwatch.is_paused ? GColorDarkGray : get_primary_tint_color();
+      bool feat_real_light = s_lcd_real_light && !s_stopwatch.is_paused;
 #if defined(PBL_ROUND)
-    featured_box = fit_running_box_to_circle(feat_rem, featured_box, center,
-                                             circle_radius, -1);
+      featured_box = fit_stopwatch_box_to_circle(sw_elapsed_ms, sw_frac, featured_box,
+                                                 center, circle_radius, -1, true);
 #endif
-    if (featured_box.size.w > 0) {
+      if (featured_box.size.w > 0) {
 #if defined(PBL_TOUCH)
-      s_running_touch_bounds[featured_idx] = featured_box;
+        s_stopwatch_touch_bounds = featured_box;
 #endif
-      render_time_digits(ctx, feat_rem, featured_box,
-                         (DigitFontStyle)s_settings.font_style, feat_col,
-                         feat_real_light);
+        draw_stopwatch_row(ctx, sw_elapsed_ms, sw_frac, featured_box, feat_col,
+                           feat_real_light, -1, true);
+      }
+    } else {
+      int featured_idx = featured.timer_idx;
+      ActiveTimer *feat = &s_active[featured_idx];
+      uint32_t feat_rem = get_remaining_sec(feat, now);
+      GColor feat_col = feat->is_paused ? GColorDarkGray : get_primary_tint_color();
+      bool feat_real_light = s_lcd_real_light && !feat->is_paused;
+#if defined(PBL_ROUND)
+      featured_box = fit_running_box_to_circle(feat_rem, featured_box, center,
+                                               circle_radius, -1);
+#endif
+      if (featured_box.size.w > 0) {
+#if defined(PBL_TOUCH)
+        s_running_touch_bounds[featured_idx] = featured_box;
+#endif
+        render_time_digits(ctx, feat_rem, featured_box,
+                           (DigitFontStyle)s_settings.font_style, feat_col,
+                           feat_real_light);
+      }
     }
 
     int secondary_width = content.size.w * 4 / 5;
@@ -1379,15 +1915,19 @@ static void draw_running_screen(GContext *ctx, GRect bounds, time_t now) {
     int secondary_x = content.origin.x + (content.size.w - secondary_width) / 2;
     int row_y = content.origin.y + featured_height + row_gap;
     int secondary_row = 0;
-    int secondary_count = s_active_count - 1;
+    int secondary_count = total_running - 1;
     int secondary_height = usable_height - featured_height;
     int secondary_row_height = secondary_height / secondary_count;
     int taller_rows = secondary_height % secondary_count;
     uint32_t max_secondary_hours = 0;
-    for (int i = 0; i < s_active_count; i++) {
-      int idx = order[i];
-      if (idx == featured_idx) continue;
-      uint32_t hours = s_active[idx].total_sec / 3600;
+    for (int i = 0; i < total_running; i++) {
+      if (items[i].is_stopwatch == featured.is_stopwatch &&
+          (featured.is_stopwatch || items[i].timer_idx == featured.timer_idx)) {
+        continue;
+      }
+      uint32_t hours = items[i].is_stopwatch
+        ? (uint32_t)(sw_elapsed_ms / 3600000ULL)
+        : s_active[items[i].timer_idx].total_sec / 3600;
       if (hours > max_secondary_hours) max_secondary_hours = hours;
     }
     int hour_digits = 0;
@@ -1399,16 +1939,24 @@ static void draw_running_screen(GContext *ctx, GRect bounds, time_t now) {
 #if defined(PBL_ROUND)
     int probe_y = row_y;
     int probe_row = 0;
-    for (int i = 0; i < s_active_count; i++) {
-      int idx = order[i];
-      if (idx == featured_idx) continue;
-
+    for (int i = 0; i < total_running; i++) {
+      if (items[i].is_stopwatch == featured.is_stopwatch &&
+          (featured.is_stopwatch || items[i].timer_idx == featured.timer_idx)) {
+        continue;
+      }
       int row_height = secondary_row_height + (probe_row < taller_rows ? 1 : 0);
       if (row_height < 1) break;
       GRect probe = GRect(secondary_x, probe_y, secondary_width, secondary_row_height);
-      GRect fitted = fit_running_box_to_circle(
-        get_remaining_sec(&s_active[idx], now), probe, center, circle_radius,
-        hour_digits);
+      GRect fitted;
+      if (items[i].is_stopwatch) {
+        fitted = fit_stopwatch_box_to_circle(sw_elapsed_ms, sw_frac, probe,
+                                             center, circle_radius,
+                                             sw_frac > 0 ? -1 : hour_digits, true);
+      } else {
+        fitted = fit_running_box_to_circle(
+          get_remaining_sec(&s_active[items[i].timer_idx], now), probe, center,
+          circle_radius, hour_digits);
+      }
       if (fitted.size.w > 0 && fitted.size.w < common_secondary_width) {
         common_secondary_width = fitted.size.w;
       }
@@ -1416,61 +1964,104 @@ static void draw_running_screen(GContext *ctx, GRect bounds, time_t now) {
       probe_row++;
     }
 #endif
-    for (int i = 0; i < s_active_count; i++) {
-      int idx = order[i];
-      if (idx == featured_idx) continue;
+    for (int i = 0; i < total_running; i++) {
+      if (items[i].is_stopwatch == featured.is_stopwatch &&
+          (featured.is_stopwatch || items[i].timer_idx == featured.timer_idx)) {
+        continue;
+      }
 
       int row_height = secondary_row_height + (secondary_row < taller_rows ? 1 : 0);
       if (row_height < 1) break;
 
-      ActiveTimer *timer = &s_active[idx];
-      uint32_t remaining = get_remaining_sec(timer, now);
-      GColor color = timer->is_paused ? GColorDarkGray :
-        palette_get_color(&s_settings, timer->color_idx);
       GRect row = GRect(secondary_x, row_y, common_secondary_width,
                         secondary_row_height);
+      if (items[i].is_stopwatch) {
+        GColor sw_col = s_stopwatch.is_paused ? GColorDarkGray :
+          palette_get_color(&s_settings, s_settings.palette_order[0]);
+        if (!s_stopwatch.is_paused && sw_col.argb == GColorBlack.argb) {
+          sw_col = GColorLightGray;
+        }
+        int sw_hour_digits = sw_frac > 0 ? -1 : hour_digits;
 #if defined(PBL_ROUND)
-      GRect fitted = fit_running_box_to_circle(remaining, row, center,
-                                               circle_radius, hour_digits);
-      if (fitted.size.w == 0) {
-        row_y += row_height + row_gap;
-        secondary_row++;
-        continue;
-      }
-      row.origin.x = center.x - common_secondary_width / 2;
+        GRect fitted = fit_stopwatch_box_to_circle(sw_elapsed_ms, sw_frac, row,
+                                                   center, circle_radius,
+                                                   sw_hour_digits, true);
+        if (fitted.size.w == 0) {
+          row_y += row_height + row_gap;
+          secondary_row++;
+          continue;
+        }
+        row = fitted;
 #endif
-      if (row.size.w > 0) {
+        if (row.size.w > 0) {
 #if defined(PBL_TOUCH)
-        s_running_touch_bounds[idx] = row;
+          s_stopwatch_touch_bounds = row;
 #endif
-        render_time_digits_aligned(ctx, remaining, row,
-                                   (DigitFontStyle)s_settings.font_style, color,
-                                   s_lcd_real_light && !timer->is_paused,
-                                   (uint8_t)hour_digits);
+          draw_stopwatch_row(ctx, sw_elapsed_ms, sw_frac, row, sw_col,
+                             s_lcd_real_light && !s_stopwatch.is_paused,
+                             sw_hour_digits, true);
+        }
+      } else {
+        int idx = items[i].timer_idx;
+        ActiveTimer *timer = &s_active[idx];
+        uint32_t remaining = get_remaining_sec(timer, now);
+        GColor color = timer->is_paused ? GColorDarkGray :
+          palette_get_color(&s_settings, timer->color_idx);
+#if defined(PBL_ROUND)
+        GRect fitted = fit_running_box_to_circle(remaining, row, center,
+                                                 circle_radius, hour_digits);
+        if (fitted.size.w == 0) {
+          row_y += row_height + row_gap;
+          secondary_row++;
+          continue;
+        }
+        row.origin.x = center.x - common_secondary_width / 2;
+#endif
+        if (row.size.w > 0) {
+#if defined(PBL_TOUCH)
+          s_running_touch_bounds[idx] = row;
+#endif
+          render_time_digits_aligned(ctx, remaining, row,
+                                     (DigitFontStyle)s_settings.font_style, color,
+                                     s_lcd_real_light && !timer->is_paused,
+                                     (uint8_t)hour_digits);
+        }
       }
       row_y += row_height + row_gap;
       secondary_row++;
     }
   }
 
-  // 3. Running Timer Action Menu
+  // 3. Running Timer / Stopwatch Action Menu
   if (s_timer_action_menu_open) {
     GRect modal = running_action_menu_bounds(center);
     draw_device_popup_shape(ctx, modal, GColorBlack, GColorWhite, 18, true);
     graphics_context_set_text_color(ctx, GColorWhite);
     const char *pause_resume = "Pause";
-    if (s_timer_action_idx >= 0 && s_timer_action_idx < s_active_count &&
-        s_active[s_timer_action_idx].is_paused) {
+    if (s_timer_action_is_stopwatch) {
+      if (s_stopwatch.is_paused) pause_resume = "Resume";
+    } else if (s_timer_action_idx >= 0 && s_timer_action_idx < s_active_count &&
+               s_active[s_timer_action_idx].is_paused) {
       pause_resume = "Resume";
     }
     char menu_text[64];
+    if (s_timer_action_is_stopwatch) {
 #if defined(PBL_TOUCH)
-    snprintf(menu_text, sizeof(menu_text), "Swipe up: Cancel\nTap: %s\nSwipe down: Edit",
-             pause_resume);
+      snprintf(menu_text, sizeof(menu_text), "Swipe up: Close\nTap: %s\nSwipe down: Reset",
+               pause_resume);
 #else
-    snprintf(menu_text, sizeof(menu_text), "UP: Cancel\nSEL: %s\nDOWN: Edit",
-             pause_resume);
+      snprintf(menu_text, sizeof(menu_text), "UP: Close\nSEL: %s\nDOWN: Reset",
+               pause_resume);
 #endif
+    } else {
+#if defined(PBL_TOUCH)
+      snprintf(menu_text, sizeof(menu_text), "Swipe up: Cancel\nTap: %s\nSwipe down: Edit",
+               pause_resume);
+#else
+      snprintf(menu_text, sizeof(menu_text), "UP: Cancel\nSEL: %s\nDOWN: Edit",
+               pause_resume);
+#endif
+    }
     graphics_draw_text(ctx, menu_text, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
                        GRect(modal.origin.x + 6, center.y - 30,
                              modal.size.w - 12, 60),
@@ -1483,69 +2074,95 @@ static void draw_canvas_background(GContext *ctx, GRect bounds) {
   graphics_fill_rect(ctx, bounds, 0, GCornerNone);
 
   time_t now = time(NULL);
+  RingMaskState ring_mask;
 
-  // Always render active concentric timer rings on EVERY screen
-  uint32_t preview_sec = (uint32_t)(s_edit_hours * 3600 + s_edit_minutes * 60 + s_edit_seconds);
-  ActiveTimer ring_timers[MAX_ACTIVE_TIMERS];
-  const ActiveTimer *render_active = s_active;
-  int render_active_count = s_active_count;
-  bool has_preview_ring = s_screen == SCREEN_CREATOR;
-  bool editing_active = s_screen == SCREEN_CREATOR &&
-    s_editing_active_idx >= 0 && s_editing_active_idx < s_active_count;
-  // The expired timer leaves the active list, but its ring remains visible during the alarm.
-  bool include_alarm_ring = s_alarm_ringing && s_alarm_timer_valid &&
-    render_active_count < MAX_ACTIVE_TIMERS;
-  if (editing_active || include_alarm_ring) {
-    for (int i = 0; i < s_active_count; i++) {
-      ring_timers[i] = s_active[i];
+  if (should_draw_stopwatch_borders()) {
+    uint32_t elapsed_sec = (uint32_t)(stopwatch_get_elapsed_ms_now() / 1000ULL);
+    s_stopwatch_last_drawn_sec = elapsed_sec;
+    render_stopwatch_rings(ctx, bounds, elapsed_sec, &s_settings,
+                           s_stopwatch_ring_order, s_stopwatch_mono_border,
+                           s_stopwatch_border_style,
+                           s_ring_dither_style, s_ring_dither_percent,
+                           s_ring_border_width, &ring_mask);
+  } else if (s_timer_segmented) {
+    uint32_t seg_sec = 0;
+    GColor seg_color = GColorWhite;
+    bool force_full = false;
+    if (get_segmented_timer_display(now, &seg_sec, &seg_color, &force_full)) {
+      render_segmented_timer_rings(ctx, bounds, seg_sec, seg_color,
+                                   s_timer_segmented_mono, &s_settings,
+                                   s_ring_order, s_timer_segmented_dir,
+                                   s_timer_segmented_style,
+                                   s_ring_dither_style, s_ring_dither_percent,
+                                   s_ring_border_width, force_full, &ring_mask);
+    } else {
+      ring_mask.count = 0;
     }
-    render_active = ring_timers;
-  }
-  if (editing_active) {
-    ActiveTimer *edited = &ring_timers[s_editing_active_idx];
-    edited->total_sec = preview_sec;
-    edited->paused_rem_sec = preview_sec;
-    edited->is_paused = true;
-    edited->color_idx = s_edit_color_idx;
-    has_preview_ring = false;
-  }
-  int alarm_ring_index = -1;
-  if (include_alarm_ring) {
-    alarm_ring_index = render_active_count;
-    ring_timers[render_active_count++] = s_alarm_timer;
-  }
+  } else {
+    // Render active concentric timer rings
+    uint32_t preview_sec = (uint32_t)(s_edit_hours * 3600 + s_edit_minutes * 60 + s_edit_seconds);
+    ActiveTimer ring_timers[MAX_ACTIVE_TIMERS];
+    const ActiveTimer *render_active = s_active;
+    int render_active_count = s_active_count;
+    bool has_preview_ring = s_screen == SCREEN_CREATOR;
+    bool editing_active = s_screen == SCREEN_CREATOR &&
+      s_editing_active_idx >= 0 && s_editing_active_idx < s_active_count;
+    // The expired timer leaves the active list, but its ring remains visible during the alarm.
+    bool include_alarm_ring = s_alarm_ringing && s_alarm_timer_valid &&
+      render_active_count < MAX_ACTIVE_TIMERS;
+    if (editing_active || include_alarm_ring) {
+      for (int i = 0; i < s_active_count; i++) {
+        ring_timers[i] = s_active[i];
+      }
+      render_active = ring_timers;
+    }
+    if (editing_active) {
+      ActiveTimer *edited = &ring_timers[s_editing_active_idx];
+      edited->total_sec = preview_sec;
+      edited->paused_rem_sec = preview_sec;
+      edited->is_paused = true;
+      edited->color_idx = s_edit_color_idx;
+      has_preview_ring = false;
+    }
+    int alarm_ring_index = -1;
+    if (include_alarm_ring) {
+      alarm_ring_index = render_active_count;
+      ring_timers[render_active_count++] = s_alarm_timer;
+    }
 
-  AppSettings flash_settings;
-  const AppSettings *ring_settings = &s_settings;
-  if (alarm_ring_index >= 0 && s_alarm_flash_enabled && s_alarm_flash_active) {
-    bool used_palette_indices[PALETTE_SIZE] = {false};
-    for (int i = 0; i < render_active_count; i++) {
-      used_palette_indices[ring_timers[i].color_idx % PALETTE_SIZE] = true;
-    }
-    if (has_preview_ring) {
-      used_palette_indices[s_edit_color_idx % PALETTE_SIZE] = true;
-    }
-    for (uint8_t i = 0; i < PALETTE_SIZE; i++) {
-      if (!used_palette_indices[i]) {
-        flash_settings = s_settings;
-        flash_settings.palette_colors[i] = 0xff;
-        ring_timers[alarm_ring_index].color_idx = i;
-        ring_settings = &flash_settings;
-        break;
+    AppSettings flash_settings;
+    const AppSettings *ring_settings = &s_settings;
+    if (alarm_ring_index >= 0 && s_alarm_flash_enabled && s_alarm_flash_active) {
+      bool used_palette_indices[PALETTE_SIZE] = {false};
+      for (int i = 0; i < render_active_count; i++) {
+        used_palette_indices[ring_timers[i].color_idx % PALETTE_SIZE] = true;
+      }
+      if (has_preview_ring) {
+        used_palette_indices[s_edit_color_idx % PALETTE_SIZE] = true;
+      }
+      for (uint8_t i = 0; i < PALETTE_SIZE; i++) {
+        if (!used_palette_indices[i]) {
+          flash_settings = s_settings;
+          flash_settings.palette_colors[i] = 0xff;
+          ring_timers[alarm_ring_index].color_idx = i;
+          ring_settings = &flash_settings;
+          break;
+        }
       }
     }
+
+    render_active_rings(ctx, bounds, render_active, render_active_count, ring_settings,
+                        s_ring_order, s_ring_sort_metric,
+                        s_ring_dither_style, s_ring_dither_percent, s_ring_border_width, now,
+                        preview_sec, s_edit_color_idx, has_preview_ring, &ring_mask);
   }
 
-  RingMaskState ring_mask;
-  render_active_rings(ctx, bounds, render_active, render_active_count, ring_settings,
-                      s_ring_order, s_ring_sort_metric,
-                      s_ring_dither_style, s_ring_dither_percent, s_ring_border_width, now,
-                      preview_sec, s_edit_color_idx, has_preview_ring, &ring_mask);
-
-  render_edge_clock(ctx, bounds, (EdgeClockPos)s_settings.clock_pos, s_clock_format,
-                    (DigitFontStyle)s_settings.font_style, s_clock_size,
-                    s_ring_border_width, s_clock_align, &ring_mask,
-                    s_lcd_real_light, s_clock_bold, s_clock_tone);
+  if (s_screen != SCREEN_SELECT || s_alarm_ringing) {
+    render_edge_clock(ctx, bounds, (EdgeClockPos)s_settings.clock_pos, s_clock_format,
+                      (DigitFontStyle)s_settings.font_style, s_clock_size,
+                      s_ring_border_width, s_clock_align, &ring_mask,
+                      s_lcd_real_light, s_clock_bold, s_clock_tone);
+  }
 }
 
 static void background_update_proc(Layer *layer, GContext *ctx) {
@@ -1646,13 +2263,28 @@ static void toggle_active_timer(int idx) {
 static void open_timer_action_menu(int idx) {
   if (idx < 0 || idx >= s_active_count) return;
   s_featured_active_idx = idx;
+  s_featured_is_stopwatch = false;
+  s_border_shows_stopwatch = false;
+  s_timer_action_is_stopwatch = false;
   s_timer_action_idx = idx;
   s_timer_action_menu_open = true;
   vibes_short_pulse();
   mark_canvas_dirty();
 }
 
+static void open_stopwatch_action_menu(void) {
+  if (!s_stopwatch.is_active) return;
+  s_featured_is_stopwatch = true;
+  s_border_shows_stopwatch = true;
+  s_timer_action_is_stopwatch = true;
+  s_timer_action_idx = -1;
+  s_timer_action_menu_open = true;
+  vibes_short_pulse();
+  mark_canvas_dirty();
+}
+
 static void up_click_handler(ClickRecognizerRef recognizer, void *context) {
+  reset_select_idle_timeout();
   if (should_ignore_alarm_repeat(recognizer)) return;
   if (s_select_suppress_repeats) {
     if (click_is_repeating(recognizer)) return;
@@ -1685,18 +2317,23 @@ static void up_click_handler(ClickRecognizerRef recognizer, void *context) {
     else if (s_creator_field == CREATOR_FIELD_SECONDS) s_edit_seconds = (s_edit_seconds + 1) % 60;
   } else if (s_screen == SCREEN_RUNNING) {
     if (s_timer_action_menu_open) {
+      if (s_timer_action_is_stopwatch) {
+        close_stopwatch();
+        return;
+      }
       // UP = Cancel timer without deleting its saved preset
       int idx = s_timer_action_idx >= 0 ? s_timer_action_idx :
         get_featured_active_index(time(NULL));
       remove_active_timer(idx);
-    } else if (s_active_count > 1) {
-      move_featured_timer(-1, time(NULL));
+    } else if (s_active_count + (s_stopwatch.is_active ? 1 : 0) > 1) {
+      move_featured_item(-1, time(NULL));
     }
   }
   mark_canvas_dirty();
 }
 
 static void down_click_handler(ClickRecognizerRef recognizer, void *context) {
+  reset_select_idle_timeout();
   if (should_ignore_alarm_repeat(recognizer)) return;
   if (s_select_suppress_repeats) {
     if (click_is_repeating(recognizer)) return;
@@ -1732,6 +2369,13 @@ static void down_click_handler(ClickRecognizerRef recognizer, void *context) {
     else if (s_creator_field == CREATOR_FIELD_SECONDS) s_edit_seconds = (s_edit_seconds + 59) % 60;
   } else if (s_screen == SCREEN_RUNNING) {
     if (s_timer_action_menu_open) {
+      if (s_timer_action_is_stopwatch) {
+        s_timer_action_menu_open = false;
+        s_timer_action_is_stopwatch = false;
+        s_timer_action_idx = -1;
+        reset_stopwatch();
+        return;
+      }
       // DOWN edits the selected running timer.
       int idx = s_timer_action_idx >= 0 ? s_timer_action_idx :
         get_featured_active_index(time(NULL));
@@ -1739,14 +2383,23 @@ static void down_click_handler(ClickRecognizerRef recognizer, void *context) {
       s_timer_action_idx = -1;
       open_creator_edit_active(idx);
       return;
-    } else if (s_active_count > 1) {
-      move_featured_timer(1, time(NULL));
+    } else if (s_active_count + (s_stopwatch.is_active ? 1 : 0) > 1) {
+      move_featured_item(1, time(NULL));
+    } else if (s_stopwatch.is_active && s_active_count == 0) {
+      if (click_is_repeating(recognizer)) return;
+      if (!s_stopwatch.is_paused) {
+        record_stopwatch_lap();
+      } else {
+        reset_stopwatch();
+      }
+      return;
     }
   }
   mark_canvas_dirty();
 }
 
 static void select_click_handler(ClickRecognizerRef recognizer, void *context) {
+  reset_select_idle_timeout();
   if (s_alarm_ringing) { dismiss_alarm_if_ringing(); return; }
 
   if (s_screen == SCREEN_SELECT) {
@@ -1756,8 +2409,12 @@ static void select_click_handler(ClickRecognizerRef recognizer, void *context) {
       return;
     } else if (s_select_index == 0) {
       open_creator_new();
+    } else if (select_item_is_stopwatch(s_select_index)) {
+      open_or_start_stopwatch();
+      return;
     } else if (select_item_is_view_timers(s_select_index)) {
       show_running_timers();
+      return;
     } else if (s_select_index > 0 && s_select_index <= s_saved_count) {
       SavedTimer preset = s_saved[s_select_index - 1];
       start_timer_instance(preset.duration_sec, preset.color_idx, false);
@@ -1790,6 +2447,13 @@ static void select_click_handler(ClickRecognizerRef recognizer, void *context) {
     }
   } else if (s_screen == SCREEN_RUNNING) {
     if (s_timer_action_menu_open) {
+      if (s_timer_action_is_stopwatch) {
+        s_timer_action_menu_open = false;
+        s_timer_action_is_stopwatch = false;
+        s_timer_action_idx = -1;
+        toggle_stopwatch();
+        return;
+      }
       // SELECT pauses or resumes the selected running timer.
       int idx = s_timer_action_idx >= 0 ? s_timer_action_idx :
         get_featured_active_index(time(NULL));
@@ -1797,13 +2461,19 @@ static void select_click_handler(ClickRecognizerRef recognizer, void *context) {
       s_timer_action_idx = -1;
       toggle_active_timer(idx);
     } else {
-      toggle_active_timer(get_featured_active_index(time(NULL)));
+      RunningItem featured = get_featured_running_item(time(NULL));
+      if (featured.is_stopwatch) {
+        toggle_stopwatch();
+        return;
+      }
+      toggle_active_timer(featured.timer_idx);
     }
   }
   mark_canvas_dirty();
 }
 
 static void select_long_click_handler(ClickRecognizerRef recognizer, void *context) {
+  reset_select_idle_timeout();
   if (s_alarm_ringing) { dismiss_alarm_if_ringing(); return; }
 
   if (s_screen == SCREEN_CREATOR) {
@@ -1818,13 +2488,19 @@ static void select_long_click_handler(ClickRecognizerRef recognizer, void *conte
     s_select_action_menu_open = true;
     vibes_short_pulse();
     mark_canvas_dirty();
-  } else if (s_screen == SCREEN_RUNNING && s_active_count > 0) {
-    // Long-press SELECT opens the action menu for running or paused timers.
-    open_timer_action_menu(get_featured_active_index(time(NULL)));
+  } else if (s_screen == SCREEN_RUNNING && has_running_items()) {
+    // Long-press SELECT opens the action menu for running or paused timers / stopwatch.
+    RunningItem featured = get_featured_running_item(time(NULL));
+    if (featured.is_stopwatch) {
+      open_stopwatch_action_menu();
+    } else {
+      open_timer_action_menu(featured.timer_idx);
+    }
   }
 }
 
 static void back_click_handler(ClickRecognizerRef recognizer, void *context) {
+  reset_select_idle_timeout();
   if (s_alarm_ringing) { dismiss_alarm_if_ringing(); return; }
 
   if (s_screen == SCREEN_CREATOR) {
@@ -1842,21 +2518,24 @@ static void back_click_handler(ClickRecognizerRef recognizer, void *context) {
       s_editing_active_idx = -1;
       s_editing_saved_idx = -1;
       s_screen = editing_saved ? SCREEN_SELECT :
-        ((s_active_count > 0) ? SCREEN_RUNNING : SCREEN_SELECT);
+        (has_running_items() ? SCREEN_RUNNING : SCREEN_SELECT);
       if (s_screen == SCREEN_SELECT) sync_select_rotation();
+      update_stopwatch_ms_timer();
     }
     mark_canvas_dirty();
   } else if (s_screen == SCREEN_RUNNING) {
     if (s_timer_action_menu_open) {
       s_timer_action_menu_open = false;
       s_timer_action_idx = -1;
+      s_timer_action_is_stopwatch = false;
     } else {
-      // Return to Timer Select without stopping running timers
-      s_select_index = s_active_count > 0
+      // Return to Timer Select without stopping running timers or stopwatch
+      s_select_index = has_running_items()
         ? select_view_timers_index() : 0;
       s_screen = SCREEN_SELECT;
       s_select_action_menu_open = false;
       sync_select_rotation();
+      update_stopwatch_ms_timer();
     }
     mark_canvas_dirty();
   } else if (s_screen == SCREEN_SELECT) {
@@ -1954,6 +2633,10 @@ static int touch_select_index_at_point(GPoint point) {
   if (selected < 0) selected += s_select_layout.total_items;
   if (!s_select_layout.visible[selected]) return -1;
   return selected;
+}
+
+static bool touch_stopwatch_at_point(GPoint point) {
+  return s_stopwatch.is_active && touch_point_in_rect(point, s_stopwatch_touch_bounds);
 }
 
 static int touch_running_timer_at_point(GPoint point) {
@@ -2058,6 +2741,7 @@ static void handle_touch_tap(GPoint point) {
     s_select_index = index;
     sync_select_rotation();
     if (index == 0) open_creator_new();
+    else if (select_item_is_stopwatch(index)) open_or_start_stopwatch();
     else if (select_item_is_view_timers(index)) show_running_timers();
     else if (index > 0 && index <= s_saved_count) {
       SavedTimer preset = s_saved[index - 1];
@@ -2115,6 +2799,7 @@ static void handle_touch_tap(GPoint point) {
       if (!touch_point_in_device_popup(point, popup, 18)) {
         s_timer_action_menu_open = false;
         s_timer_action_idx = -1;
+        s_timer_action_is_stopwatch = false;
         mark_canvas_dirty();
       } else if (point.y < center.y - popup.size.h / 6) {
         handle_timer_action_tap(0);
@@ -2125,10 +2810,24 @@ static void handle_touch_tap(GPoint point) {
       }
       return;
     }
+    if (touch_stopwatch_at_point(point)) {
+      RunningItem featured = get_featured_running_item(time(NULL));
+      if (!featured.is_stopwatch) {
+        s_featured_is_stopwatch = true;
+        s_border_shows_stopwatch = true;
+        mark_canvas_dirty();
+      } else if (s_touch_pause_on_tap) {
+        toggle_stopwatch();
+      }
+      return;
+    }
     int idx = touch_running_timer_at_point(point);
     if (idx < 0) return;
-    if (idx != get_featured_active_index(time(NULL))) {
+    RunningItem featured = get_featured_running_item(time(NULL));
+    if (featured.is_stopwatch || idx != featured.timer_idx) {
+      s_featured_is_stopwatch = false;
       s_featured_active_idx = idx;
+      s_border_shows_stopwatch = false;
       mark_canvas_dirty();
     } else if (s_touch_pause_on_tap) {
       toggle_active_timer(idx);
@@ -2155,6 +2854,10 @@ static void handle_touch_long_press(GPoint point) {
       mark_canvas_dirty();
     }
   } else if (s_screen == SCREEN_RUNNING && !s_timer_action_menu_open) {
+    if (touch_stopwatch_at_point(point)) {
+      open_stopwatch_action_menu();
+      return;
+    }
     int idx = touch_running_timer_at_point(point);
     if (idx >= 0) open_timer_action_menu(idx);
   }
@@ -2171,6 +2874,7 @@ static void touch_hold_timeout(void *context) {
 
 static void touch_service_handler(const TouchEvent *event, void *context) {
   (void)context;
+  if (!event->non_navigational) reset_select_idle_timeout();
   if (event->type == TouchEvent_Touchdown) {
     if (s_touch_hold_timer) {
       app_timer_cancel(s_touch_hold_timer);
@@ -2280,6 +2984,7 @@ static void touch_service_handler(const TouchEvent *event, void *context) {
 static void touch_tap_recognizer_handler(const Recognizer *recognizer,
                                          RecognizerEvent event) {
   if (event != RecognizerEvent_Completed || s_touch_non_navigational) return;
+  reset_select_idle_timeout();
   if (s_touch_ignore_next_tap || s_touch_long_press_fired) {
     s_touch_ignore_next_tap = false;
     s_touch_long_press_fired = false;
@@ -2291,6 +2996,7 @@ static void touch_tap_recognizer_handler(const Recognizer *recognizer,
 static void touch_swipe_recognizer_handler(const Recognizer *recognizer,
                                            RecognizerEvent event) {
   if (event != RecognizerEvent_Completed || s_touch_non_navigational) return;
+  reset_select_idle_timeout();
   SwipeDirection direction = swipe_recognizer_get_direction(recognizer);
   if (s_alarm_ringing) {
     if (direction == SwipeDirection_Up) {
@@ -2307,6 +3013,11 @@ static void touch_swipe_recognizer_handler(const Recognizer *recognizer,
     if (s_timer_action_menu_open) {
       if (direction == SwipeDirection_Up) handle_timer_action_tap(0);
       else if (direction == SwipeDirection_Down) handle_timer_action_tap(2);
+    } else if (direction == SwipeDirection_Left || direction == SwipeDirection_Right) {
+      if (s_stopwatch.is_active && s_active_count > 0) {
+        s_border_shows_stopwatch = !s_border_shows_stopwatch;
+        mark_canvas_dirty();
+      }
     } else if (direction == SwipeDirection_Up) {
       up_click_handler(NULL, NULL);
     } else if (direction == SwipeDirection_Down) {
@@ -2378,6 +3089,22 @@ static void tick_handler(struct tm *tick_time, TimeUnits units_changed) {
     } else if (!started_alarm) {
       play_alarm_vibration();
     }
+  }
+
+  bool touch_active = false;
+#if defined(PBL_TOUCH)
+  touch_active = s_touch_is_down;
+#endif
+  if (s_screen == SCREEN_SELECT && !has_running_items() && !s_alarm_ringing &&
+      !touch_active && s_select_timeout_sec > 0) {
+    s_select_idle_sec++;
+    if (s_select_idle_sec >= s_select_timeout_sec) {
+      stop_select_animation(true);
+      window_stack_pop_all(true);
+      return;
+    }
+  } else {
+    s_select_idle_sec = 0;
   }
 
   if (s_screen == SCREEN_SELECT && s_select_animation_timer &&
@@ -2588,6 +3315,7 @@ static void receive_custom_font_chunk(Tuple *tuple) {
 }
 
 static void inbox_received_callback(DictionaryIterator *iter, void *context) {
+  reset_select_idle_timeout();
   Tuple *t_custom_font_chunk = dict_find(iter, MESSAGE_KEY_KEY_CUSTOM_FONT_CHUNK);
   if (t_custom_font_chunk) {
     receive_custom_font_chunk(t_custom_font_chunk);
@@ -2780,6 +3508,133 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
     }
   }
 
+  Tuple *t_stopwatch_enabled = dict_find(iter, MESSAGE_KEY_KEY_STOPWATCH_ENABLED);
+  if (t_stopwatch_enabled) {
+    int32_t enabled = t_stopwatch_enabled->value->int32;
+    if (enabled == 0 || enabled == 1) {
+      s_stopwatch_enabled = enabled == 1;
+      persist_write_int(PERSIST_KEY_STOPWATCH_ENABLED, enabled);
+      if (s_select_index >= select_item_count()) {
+        s_select_index = 0;
+        sync_select_rotation();
+      }
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid stopwatch enable setting: %ld",
+              (long)enabled);
+    }
+  }
+
+  Tuple *t_stopwatch_ms = dict_find(iter, MESSAGE_KEY_KEY_STOPWATCH_MS);
+  if (t_stopwatch_ms) {
+    int32_t enabled = t_stopwatch_ms->value->int32;
+    if (enabled == 0 || enabled == 1) {
+      s_stopwatch_ms_enabled = enabled == 1;
+      persist_write_int(PERSIST_KEY_STOPWATCH_MS, enabled);
+      update_stopwatch_ms_timer();
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid stopwatch ms setting: %ld",
+              (long)enabled);
+    }
+  }
+
+  Tuple *t_stopwatch_ring_order = dict_find(iter, MESSAGE_KEY_KEY_STOPWATCH_RING_ORDER);
+  if (t_stopwatch_ring_order) {
+    int32_t order = t_stopwatch_ring_order->value->int32;
+    if (order >= STOPWATCH_RING_SECONDS_OUTER && order <= STOPWATCH_RING_SECONDS_INNER) {
+      s_stopwatch_ring_order = (StopwatchRingOrder)order;
+      persist_write_int(PERSIST_KEY_STOPWATCH_RING_ORDER, order);
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid stopwatch ring order: %ld",
+              (long)order);
+    }
+  }
+
+  Tuple *t_stopwatch_mono_border = dict_find(iter, MESSAGE_KEY_KEY_STOPWATCH_MONO_BORDER);
+  if (t_stopwatch_mono_border) {
+    int32_t enabled = t_stopwatch_mono_border->value->int32;
+    if (enabled == 0 || enabled == 1) {
+      s_stopwatch_mono_border = enabled == 1;
+      persist_write_int(PERSIST_KEY_STOPWATCH_MONO_BORDER, enabled);
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid stopwatch monochrome setting: %ld",
+              (long)enabled);
+    }
+  }
+
+  Tuple *t_stopwatch_border_style = dict_find(iter, MESSAGE_KEY_KEY_STOPWATCH_BORDER_STYLE);
+  if (t_stopwatch_border_style) {
+    int32_t style = t_stopwatch_border_style->value->int32;
+    if (style >= STOPWATCH_BORDER_BLACK_SOLID &&
+        style <= STOPWATCH_BORDER_SOLID_WHITE_DITHER) {
+      s_stopwatch_border_style = (StopwatchBorderStyle)style;
+      persist_write_int(PERSIST_KEY_STOPWATCH_BORDER_STYLE, style);
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid stopwatch border style: %ld",
+              (long)style);
+    }
+  }
+
+  Tuple *t_select_timeout = dict_find(iter, MESSAGE_KEY_KEY_SELECT_TIMEOUT);
+  if (t_select_timeout) {
+    int32_t seconds = t_select_timeout->value->int32;
+    if (seconds >= 0 && seconds <= SELECT_TIMEOUT_MAX) {
+      s_select_timeout_sec = (uint16_t)seconds;
+      persist_write_int(PERSIST_KEY_SELECT_TIMEOUT, seconds);
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid select timeout: %ld",
+              (long)seconds);
+    }
+  }
+
+  Tuple *t_timer_segmented = dict_find(iter, MESSAGE_KEY_KEY_TIMER_SEGMENTED);
+  if (t_timer_segmented) {
+    int32_t enabled = t_timer_segmented->value->int32;
+    if (enabled == 0 || enabled == 1) {
+      s_timer_segmented = enabled == 1;
+      persist_write_int(PERSIST_KEY_TIMER_SEGMENTED, enabled);
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid segmented timer setting: %ld",
+              (long)enabled);
+    }
+  }
+
+  Tuple *t_timer_segmented_style = dict_find(iter, MESSAGE_KEY_KEY_TIMER_SEGMENTED_STYLE);
+  if (t_timer_segmented_style) {
+    int32_t style = t_timer_segmented_style->value->int32;
+    if (style >= STOPWATCH_BORDER_BLACK_SOLID &&
+        style <= STOPWATCH_BORDER_SOLID_WHITE_DITHER) {
+      s_timer_segmented_style = (StopwatchBorderStyle)style;
+      persist_write_int(PERSIST_KEY_TIMER_SEGMENTED_STYLE, style);
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid segmented timer border style: %ld",
+              (long)style);
+    }
+  }
+
+  Tuple *t_timer_segmented_dir = dict_find(iter, MESSAGE_KEY_KEY_TIMER_SEGMENTED_DIR);
+  if (t_timer_segmented_dir) {
+    int32_t dir = t_timer_segmented_dir->value->int32;
+    if (dir >= RING_DIR_CW && dir <= RING_DIR_CCW) {
+      s_timer_segmented_dir = (RingDirection)dir;
+      persist_write_int(PERSIST_KEY_TIMER_SEGMENTED_DIR, dir);
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid segmented timer direction: %ld",
+              (long)dir);
+    }
+  }
+
+  Tuple *t_timer_segmented_mono = dict_find(iter, MESSAGE_KEY_KEY_TIMER_SEGMENTED_MONO);
+  if (t_timer_segmented_mono) {
+    int32_t enabled = t_timer_segmented_mono->value->int32;
+    if (enabled == 0 || enabled == 1) {
+      s_timer_segmented_mono = enabled == 1;
+      persist_write_int(PERSIST_KEY_TIMER_SEGMENTED_MONO, enabled);
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid segmented timer mono setting: %ld",
+              (long)enabled);
+    }
+  }
+
   Tuple *t_start = dict_find(iter, MESSAGE_KEY_KEY_RING_START);
   if (t_start) {
     int32_t start = t_start->value->int32;
@@ -2875,7 +3730,17 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
     dict_find(iter, MESSAGE_KEY_KEY_CLOCK_TONE) ||
     dict_find(iter, MESSAGE_KEY_KEY_PRIMARY_TINT) ||
     dict_find(iter, MESSAGE_KEY_KEY_TOUCH_PAUSE_TAP) ||
-    dict_find(iter, MESSAGE_KEY_KEY_TOUCH_SINGLE_TAP_DISMISS);
+    dict_find(iter, MESSAGE_KEY_KEY_TOUCH_SINGLE_TAP_DISMISS) ||
+    dict_find(iter, MESSAGE_KEY_KEY_STOPWATCH_ENABLED) ||
+    dict_find(iter, MESSAGE_KEY_KEY_STOPWATCH_MS) ||
+    dict_find(iter, MESSAGE_KEY_KEY_STOPWATCH_RING_ORDER) ||
+    dict_find(iter, MESSAGE_KEY_KEY_STOPWATCH_MONO_BORDER) ||
+    dict_find(iter, MESSAGE_KEY_KEY_STOPWATCH_BORDER_STYLE) ||
+    dict_find(iter, MESSAGE_KEY_KEY_SELECT_TIMEOUT) ||
+    dict_find(iter, MESSAGE_KEY_KEY_TIMER_SEGMENTED) ||
+    dict_find(iter, MESSAGE_KEY_KEY_TIMER_SEGMENTED_STYLE) ||
+    dict_find(iter, MESSAGE_KEY_KEY_TIMER_SEGMENTED_DIR) ||
+    dict_find(iter, MESSAGE_KEY_KEY_TIMER_SEGMENTED_MONO);
   bool manager_applied = apply_manager_settings(iter);
   if (manager_applied) {
     storage_save_all(&s_settings, s_saved, s_saved_count, s_active, s_active_count);
@@ -3050,9 +3915,72 @@ static void init(void) {
     int enabled = persist_read_int(PERSIST_KEY_TOUCH_SINGLE_TAP_DISMISS);
     if (enabled == 0 || enabled == 1) s_touch_single_tap_dismiss = enabled == 1;
   }
+  if (persist_exists(PERSIST_KEY_STOPWATCH_ENABLED)) {
+    int enabled = persist_read_int(PERSIST_KEY_STOPWATCH_ENABLED);
+    if (enabled == 0 || enabled == 1) s_stopwatch_enabled = enabled == 1;
+  }
+  if (persist_exists(PERSIST_KEY_STOPWATCH_MS)) {
+    int enabled = persist_read_int(PERSIST_KEY_STOPWATCH_MS);
+    if (enabled == 0 || enabled == 1) s_stopwatch_ms_enabled = enabled == 1;
+  }
+  if (persist_exists(PERSIST_KEY_STOPWATCH_RING_ORDER)) {
+    int order = persist_read_int(PERSIST_KEY_STOPWATCH_RING_ORDER);
+    if (order >= STOPWATCH_RING_SECONDS_OUTER && order <= STOPWATCH_RING_SECONDS_INNER) {
+      s_stopwatch_ring_order = (StopwatchRingOrder)order;
+    }
+  }
+  if (persist_exists(PERSIST_KEY_STOPWATCH_MONO_BORDER)) {
+    int enabled = persist_read_int(PERSIST_KEY_STOPWATCH_MONO_BORDER);
+    if (enabled == 0 || enabled == 1) s_stopwatch_mono_border = enabled == 1;
+  }
+  if (persist_exists(PERSIST_KEY_STOPWATCH_BORDER_STYLE)) {
+    int style = persist_read_int(PERSIST_KEY_STOPWATCH_BORDER_STYLE);
+    if (style >= STOPWATCH_BORDER_BLACK_SOLID &&
+        style <= STOPWATCH_BORDER_SOLID_WHITE_DITHER) {
+      s_stopwatch_border_style = (StopwatchBorderStyle)style;
+    }
+  }
+  if (persist_exists(PERSIST_KEY_SELECT_TIMEOUT)) {
+    int seconds = persist_read_int(PERSIST_KEY_SELECT_TIMEOUT);
+    if (seconds >= 0 && seconds <= SELECT_TIMEOUT_MAX) {
+      s_select_timeout_sec = (uint16_t)seconds;
+    }
+  }
+  if (persist_exists(PERSIST_KEY_TIMER_SEGMENTED)) {
+    int enabled = persist_read_int(PERSIST_KEY_TIMER_SEGMENTED);
+    if (enabled == 0 || enabled == 1) s_timer_segmented = enabled == 1;
+  }
+  if (persist_exists(PERSIST_KEY_TIMER_SEGMENTED_STYLE)) {
+    int style = persist_read_int(PERSIST_KEY_TIMER_SEGMENTED_STYLE);
+    if (style >= STOPWATCH_BORDER_BLACK_SOLID &&
+        style <= STOPWATCH_BORDER_SOLID_WHITE_DITHER) {
+      s_timer_segmented_style = (StopwatchBorderStyle)style;
+    }
+  }
+  if (persist_exists(PERSIST_KEY_TIMER_SEGMENTED_DIR)) {
+    int dir = persist_read_int(PERSIST_KEY_TIMER_SEGMENTED_DIR);
+    if (dir >= RING_DIR_CW && dir <= RING_DIR_CCW) {
+      s_timer_segmented_dir = (RingDirection)dir;
+    }
+  }
+  if (persist_exists(PERSIST_KEY_TIMER_SEGMENTED_MONO)) {
+    int enabled = persist_read_int(PERSIST_KEY_TIMER_SEGMENTED_MONO);
+    if (enabled == 0 || enabled == 1) s_timer_segmented_mono = enabled == 1;
+  }
+  if (persist_exists(PERSIST_KEY_STOPWATCH_STATE)) {
+    StopwatchState stored = {0};
+    int bytes = persist_read_data(PERSIST_KEY_STOPWATCH_STATE, &stored, sizeof(stored));
+    if (bytes == (int)sizeof(stored) && stored.is_active) {
+      s_stopwatch = stored;
+    }
+  }
 
-  if (s_active_count > 0) {
+  if (s_active_count > 0 || s_stopwatch.is_active) {
     s_screen = SCREEN_RUNNING;
+    if (s_active_count == 0 && s_stopwatch.is_active) {
+      s_featured_is_stopwatch = true;
+      s_border_shows_stopwatch = true;
+    }
   } else {
     s_screen = SCREEN_SELECT;
     s_select_index = 0; // Default to '+'
@@ -3073,7 +4001,8 @@ static void init(void) {
 
   tick_timer_service_subscribe(SECOND_UNIT, tick_handler);
   app_message_register_inbox_received(inbox_received_callback);
-  app_message_open(256, 256);
+  app_message_open(512, 512);
+  update_stopwatch_ms_timer();
 
   if (launch_reason() == APP_LAUNCH_WAKEUP) {
     WakeupId id = 0;
@@ -3111,12 +4040,17 @@ static void init(void) {
 
 static void deinit(void) {
   stop_alarm_flash();
+  if (s_stopwatch_ms_timer) {
+    app_timer_cancel(s_stopwatch_ms_timer);
+    s_stopwatch_ms_timer = NULL;
+  }
 #if defined(PBL_TOUCH)
   if (s_touch_hold_timer) app_timer_cancel(s_touch_hold_timer);
   if (s_alarm_dismiss_timer) app_timer_cancel(s_alarm_dismiss_timer);
   touch_service_unsubscribe();
   app_touch_navigation_enable(false);
 #endif
+  save_stopwatch_state();
   storage_save_all(&s_settings, s_saved, s_saved_count, s_active, s_active_count);
   storage_schedule_next_wakeup(s_active, s_active_count);
   window_destroy(s_main_window);

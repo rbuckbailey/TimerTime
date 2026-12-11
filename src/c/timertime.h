@@ -42,6 +42,20 @@
 #define PERSIST_KEY_CLOCK_TONE 31
 #define PERSIST_KEY_TOUCH_PAUSE_TAP 32
 #define PERSIST_KEY_TOUCH_SINGLE_TAP_DISMISS 33
+#define PERSIST_KEY_STOPWATCH_ENABLED 34
+#define PERSIST_KEY_STOPWATCH_MS 35
+#define PERSIST_KEY_STOPWATCH_RING_ORDER 36
+#define PERSIST_KEY_STOPWATCH_MONO_BORDER 37
+#define PERSIST_KEY_STOPWATCH_STATE 38
+#define PERSIST_KEY_STOPWATCH_BORDER_STYLE 39
+#define PERSIST_KEY_SELECT_TIMEOUT 40
+#define PERSIST_KEY_TIMER_SEGMENTED 41
+#define PERSIST_KEY_TIMER_SEGMENTED_STYLE 42
+#define PERSIST_KEY_TIMER_SEGMENTED_DIR 43
+#define PERSIST_KEY_TIMER_SEGMENTED_MONO 44
+
+#define SELECT_TIMEOUT_DEFAULT 30
+#define SELECT_TIMEOUT_MAX 120
 
 #define RING_BORDER_WIDTH_MIN 1
 #define RING_BORDER_WIDTH_MAX 5
@@ -99,6 +113,17 @@ typedef enum {
   RING_ORDER_ASCENDING = 0,
   RING_ORDER_DESCENDING = 1
 } RingOrder;
+
+typedef enum {
+  STOPWATCH_RING_SECONDS_OUTER = 0,
+  STOPWATCH_RING_SECONDS_INNER = 1
+} StopwatchRingOrder;
+
+typedef enum {
+  STOPWATCH_BORDER_BLACK_SOLID = 0,
+  STOPWATCH_BORDER_SOLID_BLACK_DITHER = 1,
+  STOPWATCH_BORDER_SOLID_WHITE_DITHER = 2
+} StopwatchBorderStyle;
 
 typedef enum {
   RING_SORT_PERCENT_COMPLETE = 0,
@@ -164,6 +189,16 @@ typedef struct {
 } AppSettings;
 
 typedef struct {
+  bool is_active;
+  bool is_paused;
+  time_t start_sec;
+  uint16_t start_ms;
+  uint64_t elapsed_ms;
+  uint64_t last_lap_ms;
+  uint16_t lap_count;
+} StopwatchState;
+
+typedef struct {
   GRect rect;
   int thickness;
   float progress;
@@ -173,6 +208,10 @@ typedef struct {
   uint8_t dither_percent;
   uint8_t border_width;
   GColor color;
+  bool is_segmented;
+  bool is_countdown;
+  uint8_t lit_segments;
+  StopwatchBorderStyle stopwatch_border_style;
 } RingMask;
 
 typedef struct {
@@ -199,6 +238,9 @@ GSize render_time_digits_size(uint32_t seconds, GSize max_size);
 GSize render_time_digits_aligned_size(uint32_t seconds, GSize max_size, uint8_t hour_digits);
 void render_time_digits(GContext *ctx, uint32_t seconds, GRect box, DigitFontStyle style, GColor color, bool real_light);
 void render_time_digits_aligned(GContext *ctx, uint32_t seconds, GRect box, DigitFontStyle style, GColor color, bool real_light, uint8_t hour_digits);
+GSize render_stopwatch_digits_size(uint64_t elapsed_ms, uint8_t frac_digits, GSize max_size, int fixed_hour_digits);
+void render_stopwatch_digits(GContext *ctx, uint64_t elapsed_ms, uint8_t frac_digits, GRect box, DigitFontStyle style, GColor color, bool real_light, int fixed_hour_digits);
+void render_stopwatch_icon(GContext *ctx, GRect box, GColor color, bool real_light);
 void render_digits_set_custom_font(const uint8_t *glyph_data, size_t length);
 void render_digits_set_custom_font_size(uint8_t size_percent);
 bool render_digits_has_custom_font(void);
@@ -210,6 +252,9 @@ void render_edit_pencil_icon(GContext *ctx, GPoint center, GColor color);
 void render_edge_clock(GContext *ctx, GRect bounds, EdgeClockPos pos, ClockFormat format, DigitFontStyle style, uint8_t size_percent, uint8_t border_width, ClockAlign alignment, const RingMaskState *ring_mask, bool real_light, bool bold, ClockTone tone);
 
 // Ring & Screen Rendering
+int render_stopwatch_ring_count(uint32_t elapsed_sec);
+void render_stopwatch_rings(GContext *ctx, GRect bounds, uint32_t elapsed_sec, const AppSettings *settings, StopwatchRingOrder ring_order, bool monochrome, StopwatchBorderStyle border_style, RingDitherStyle dither_style, uint8_t dither_percent, uint8_t border_width, RingMaskState *mask);
+void render_segmented_timer_rings(GContext *ctx, GRect bounds, uint32_t remaining_sec, GColor mono_color, bool monochrome, const AppSettings *settings, RingOrder ring_order, RingDirection direction, StopwatchBorderStyle border_style, RingDitherStyle dither_style, uint8_t dither_percent, uint8_t border_width, bool force_full_ring, RingMaskState *mask);
 void render_active_rings(GContext *ctx, GRect bounds, const ActiveTimer *active, int active_count, const AppSettings *settings, RingOrder order, RingSortMetric metric, RingDitherStyle dither_style, uint8_t dither_percent, uint8_t border_width, time_t now, uint32_t preview_sec, uint8_t preview_color_idx, bool has_preview, RingMaskState *mask);
 void render_rings_prepare_mask(GRect bounds, const ActiveTimer *active, int active_count, const AppSettings *settings, RingOrder order, RingSortMetric metric, RingDitherStyle dither_style, uint8_t dither_percent, uint8_t border_width, time_t now, uint32_t preview_sec, uint8_t preview_color_idx, bool has_preview, RingMaskState *mask);
 GColor render_rings_color_at_point(const RingMaskState *mask, GPoint point);

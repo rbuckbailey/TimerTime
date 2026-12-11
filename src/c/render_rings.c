@@ -43,8 +43,128 @@ static int ring_effective_border_width(const RingMask *ring) {
   return width;
 }
 
+typedef enum {
+  SEG_PIXEL_OUTSIDE = 0,
+  SEG_PIXEL_GAP,
+  SEG_PIXEL_UNLIT,
+  SEG_PIXEL_LIT
+} SegmentPixelState;
+
+static bool segmented_ring_pixel_color(const RingMask *ring, SegmentPixelState state,
+                                       int x, int y, GColor *out_color) {
+  if (state == SEG_PIXEL_OUTSIDE || state == SEG_PIXEL_GAP) {
+    *out_color = GColorBlack;
+    return false;
+  }
+  if (ring->stopwatch_border_style == STOPWATCH_BORDER_BLACK_SOLID) {
+    if (state == SEG_PIXEL_LIT) {
+      *out_color = ring->color;
+      return true;
+    }
+    *out_color = GColorBlack;
+    return false;
+  }
+  bool use_dither = ring->is_countdown
+    ? (state == SEG_PIXEL_UNLIT)
+    : (state == SEG_PIXEL_LIT);
+  if (use_dither) {
+    GColor contrast = ring->stopwatch_border_style == STOPWATCH_BORDER_SOLID_WHITE_DITHER
+      ? GColorWhite : GColorBlack;
+    *out_color = ring_dither_uses_color(x, y, ring->dither_percent)
+      ? ring->color : contrast;
+    return true;
+  }
+  *out_color = ring->color;
+  return true;
+}
+
 #if defined(PBL_ROUND)
 static bool round_ring_progress_covers_point(const RingMask *ring, GPoint point);
+
+static SegmentPixelState round_segmented_pixel_state(const RingMask *ring, int x, int y) {
+  int diameter = ring->rect.size.w < ring->rect.size.h ? ring->rect.size.w : ring->rect.size.h;
+  int radius = diameter / 2;
+  int inner_radius = radius - ring->thickness;
+  int center_x = ring->rect.origin.x + ring->rect.size.w / 2;
+  int center_y = ring->rect.origin.y + ring->rect.size.h / 2;
+  int dx = x - center_x;
+  int dy = y - center_y;
+  int dist_sq = dx * dx + dy * dy;
+  if (dist_sq > radius * radius) return SEG_PIXEL_OUTSIDE;
+  if (inner_radius > 0 && dist_sq < inner_radius * inner_radius) return SEG_PIXEL_OUTSIDE;
+
+  int32_t angle = atan2_lookup(dx, -dy);
+  while (angle < 0) angle += TRIG_MAX_ANGLE;
+  while (angle >= TRIG_MAX_ANGLE) angle -= TRIG_MAX_ANGLE;
+  int32_t start = get_start_angle(ring->start_pos);
+  int32_t offset = ring->direction == RING_DIR_CW ? (angle - start) : (start - angle);
+  while (offset < 0) offset += TRIG_MAX_ANGLE;
+  while (offset >= TRIG_MAX_ANGLE) offset -= TRIG_MAX_ANGLE;
+
+  int32_t scaled = offset * 60;
+  int seg_idx = scaled / TRIG_MAX_ANGLE;
+  if (seg_idx >= 60) seg_idx = 59;
+  int32_t seg_rem = scaled - seg_idx * TRIG_MAX_ANGLE;
+  const int32_t gap_margin = TRIG_MAX_ANGLE / 12;
+  if (seg_rem < gap_margin || seg_rem >= TRIG_MAX_ANGLE - gap_margin) {
+    return SEG_PIXEL_GAP;
+  }
+  return seg_idx < ring->lit_segments ? SEG_PIXEL_LIT : SEG_PIXEL_UNLIT;
+}
+
+static void draw_round_segmented_range(GContext *ctx, const RingMask *ring,
+                                       int y, int start_x, int end_x) {
+  int run_start = -1;
+  GColor run_color = GColorBlack;
+  for (int x = start_x; x <= end_x + 1; x++) {
+    bool draw_pixel = false;
+    GColor pixel_color = GColorBlack;
+    if (x <= end_x) {
+      SegmentPixelState state = round_segmented_pixel_state(ring, x, y);
+      draw_pixel = segmented_ring_pixel_color(ring, state, x, y, &pixel_color);
+    }
+    if (draw_pixel && run_start >= 0 && pixel_color.argb == run_color.argb) {
+      continue;
+    }
+    if (run_start >= 0) {
+      graphics_context_set_fill_color(ctx, run_color);
+      graphics_fill_rect(ctx, GRect(run_start, y, x - run_start, 1), 0, GCornerNone);
+      run_start = -1;
+    }
+    if (draw_pixel) {
+      run_start = x;
+      run_color = pixel_color;
+    }
+  }
+}
+
+static void draw_round_segmented_ring(GContext *ctx, const RingMask *ring) {
+  int diameter = ring->rect.size.w < ring->rect.size.h ? ring->rect.size.w : ring->rect.size.h;
+  int radius = diameter / 2;
+  int inner_ring_radius = radius - ring->thickness;
+  int center_x = ring->rect.origin.x + ring->rect.size.w / 2;
+  int center_y = ring->rect.origin.y + ring->rect.size.h / 2;
+  int ring_radius_squared = radius * radius;
+  int inner_ring_radius_squared = inner_ring_radius * inner_ring_radius;
+
+  for (int y = center_y - radius; y <= center_y + radius; y++) {
+    int dy = y - center_y;
+    int row_squared = ring_radius_squared - dy * dy;
+    if (row_squared < 0) continue;
+    int outer_dx = (int)sqrtf((float)row_squared);
+    int inner_dx = -1;
+    int inner_row_squared = inner_ring_radius_squared - dy * dy;
+    if (inner_ring_radius > 0 && inner_row_squared > 0) {
+      inner_dx = (int)ceilf(sqrtf((float)inner_row_squared));
+    }
+    if (inner_dx < 0) {
+      draw_round_segmented_range(ctx, ring, y, center_x - outer_dx, center_x + outer_dx);
+    } else {
+      draw_round_segmented_range(ctx, ring, y, center_x - outer_dx, center_x - inner_dx);
+      draw_round_segmented_range(ctx, ring, y, center_x + inner_dx, center_x + outer_dx);
+    }
+  }
+}
 
 static void draw_round_dither_track_range(GContext *ctx, const RingMask *ring,
                                           int center_x, int center_y, int dy,
@@ -302,6 +422,126 @@ static void draw_rect_timer_box(GContext *ctx, const RingMask *ring) {
     graphics_fill_rect(ctx, GRect(pt.x - half_t, pt.y - half_t, ring->thickness, ring->thickness), 1, GCornersAll);
   }
 }
+
+static float rect_start_fraction(RingStartPos start_pos) {
+  switch (start_pos) {
+    case RING_START_RIGHT: return 0.25f;
+    case RING_START_BOTTOM: return 0.5f;
+    case RING_START_LEFT: return 0.75f;
+    default: return 0.0f;
+  }
+}
+
+static SegmentPixelState rect_segmented_pixel_state(const RingMask *ring, int x, int y) {
+  GPoint point = GPoint(x, y);
+  if (!round_rect_contains(ring->rect, 8, point)) return SEG_PIXEL_OUTSIDE;
+  GRect inner = grect_inset(ring->rect, GEdgeInsets(ring->thickness));
+  if (inner.size.w > 4 && inner.size.h > 4 && round_rect_contains(inner, 6, point)) {
+    return SEG_PIXEL_OUTSIDE;
+  }
+
+  int x0 = ring->rect.origin.x;
+  int y0 = ring->rect.origin.y;
+  int x1 = x0 + ring->rect.size.w - 1;
+  int y1 = y0 + ring->rect.size.h - 1;
+  int half_t = ring->thickness / 2;
+  int mx0 = x0 + half_t;
+  int my0 = y0 + half_t;
+  int mx1 = x1 - half_t;
+  int my1 = y1 - half_t;
+  int mw = mx1 - mx0;
+  int mh = my1 - my0;
+  if (mw <= 0 || mh <= 0) return SEG_PIXEL_OUTSIDE;
+  int mcx = (mx0 + mx1) / 2;
+  float perimeter = (float)(2 * (mw + mh));
+
+  int d_left = x - x0;
+  int d_right = x1 - x;
+  int d_top = y - y0;
+  int d_bottom = y1 - y;
+
+  float s = 0.0f;
+  if (d_top <= d_bottom && d_top <= d_left && d_top <= d_right) {
+    int px = x < mx0 ? mx0 : (x > mx1 ? mx1 : x);
+    s = px >= mcx ? (float)(px - mcx) : (perimeter - (float)(mcx - px));
+  } else if (d_right <= d_left && d_right <= d_bottom) {
+    int py = y < my0 ? my0 : (y > my1 ? my1 : y);
+    s = (float)mw * 0.5f + (float)(py - my0);
+  } else if (d_bottom <= d_left) {
+    int px = x < mx0 ? mx0 : (x > mx1 ? mx1 : x);
+    s = (float)mw * 0.5f + (float)mh + (float)(mx1 - px);
+  } else {
+    int py = y < my0 ? my0 : (y > my1 ? my1 : y);
+    s = (float)mw * 1.5f + (float)mh + (float)(my1 - py);
+  }
+
+  float frac = s / perimeter;
+  float start_f = rect_start_fraction(ring->start_pos);
+  float rel = ring->direction == RING_DIR_CW ? (frac - start_f) : (start_f - frac);
+  while (rel < 0.0f) rel += 1.0f;
+  while (rel >= 1.0f) rel -= 1.0f;
+
+  float seg_f = rel * 60.0f;
+  int seg_idx = (int)seg_f;
+  if (seg_idx >= 60) seg_idx = 59;
+  float frac_in_seg = seg_f - (float)seg_idx;
+  float gap_frac = 60.0f / perimeter;
+  if (gap_frac < 0.06f) gap_frac = 0.06f;
+  if (gap_frac > 0.18f) gap_frac = 0.18f;
+  if (frac_in_seg < gap_frac || frac_in_seg >= 1.0f - gap_frac) {
+    return SEG_PIXEL_GAP;
+  }
+  return seg_idx < ring->lit_segments ? SEG_PIXEL_LIT : SEG_PIXEL_UNLIT;
+}
+
+static void draw_rect_segmented_range(GContext *ctx, const RingMask *ring,
+                                      int y, int start_x, int end_x) {
+  int run_start = -1;
+  GColor run_color = GColorBlack;
+  for (int x = start_x; x <= end_x + 1; x++) {
+    bool draw_pixel = false;
+    GColor pixel_color = GColorBlack;
+    if (x <= end_x) {
+      SegmentPixelState state = rect_segmented_pixel_state(ring, x, y);
+      draw_pixel = segmented_ring_pixel_color(ring, state, x, y, &pixel_color);
+    }
+    if (draw_pixel && run_start >= 0 && pixel_color.argb == run_color.argb) {
+      continue;
+    }
+    if (run_start >= 0) {
+      graphics_context_set_fill_color(ctx, run_color);
+      graphics_fill_rect(ctx, GRect(run_start, y, x - run_start, 1), 0, GCornerNone);
+      run_start = -1;
+    }
+    if (draw_pixel) {
+      run_start = x;
+      run_color = pixel_color;
+    }
+  }
+}
+
+static void draw_rect_segmented_box(GContext *ctx, const RingMask *ring) {
+  GRect inner = grect_inset(ring->rect, GEdgeInsets(ring->thickness));
+  bool has_inner = inner.size.w > 4 && inner.size.h > 4;
+  int top = ring->rect.origin.y;
+  int bottom = top + ring->rect.size.h;
+  for (int y = top; y < bottom; y++) {
+    int outer_start;
+    int outer_end;
+    if (!round_rect_row_bounds(ring->rect, 8, y, &outer_start, &outer_end)) continue;
+
+    int inner_start;
+    int inner_end;
+    if (!has_inner ||
+        !round_rect_row_bounds(inner, 6, y, &inner_start, &inner_end)) {
+      draw_rect_segmented_range(ctx, ring, y, outer_start, outer_end);
+      continue;
+    }
+
+    draw_rect_segmented_range(ctx, ring, y, outer_start, inner_start - 1);
+    draw_rect_segmented_range(ctx, ring, y, inner_end + 1, outer_end);
+  }
+}
 #endif
 
 static uint32_t ring_time_remaining(const ActiveTimer *timer, time_t now) {
@@ -416,6 +656,9 @@ void render_rings_prepare_mask(GRect bounds, const ActiveTimer *active, int acti
     ring->dither_percent = dither_percent;
     ring->border_width = border_width;
     ring->color = palette_get_color(settings, timer->color_idx);
+    ring->is_segmented = false;
+    ring->is_countdown = false;
+    ring->lit_segments = 0;
     current_inset += ring_thickness + gap_px;
   }
 
@@ -430,6 +673,156 @@ void render_rings_prepare_mask(GRect bounds, const ActiveTimer *active, int acti
     ring->dither_percent = dither_percent;
     ring->border_width = border_width;
     ring->color = palette_get_color(settings, preview_color_idx);
+    ring->is_segmented = false;
+    ring->is_countdown = false;
+    ring->lit_segments = 0;
+  }
+}
+
+int render_stopwatch_ring_count(uint32_t elapsed_sec) {
+  if (elapsed_sec >= 3600) return 3;
+  if (elapsed_sec >= 60) return 2;
+  return 1;
+}
+
+static void render_stopwatch_rings_prepare_mask(GRect bounds, uint32_t elapsed_sec,
+                                                const AppSettings *settings,
+                                                StopwatchRingOrder ring_order,
+                                                bool monochrome,
+                                                StopwatchBorderStyle border_style,
+                                                RingDitherStyle dither_style,
+                                                uint8_t dither_percent,
+                                                uint8_t border_width,
+                                                RingMaskState *mask) {
+  mask->count = 0;
+  int total_rings = render_stopwatch_ring_count(elapsed_sec);
+  uint32_t hours = elapsed_sec / 3600;
+  uint32_t minutes = (elapsed_sec % 3600) / 60;
+  uint32_t seconds = elapsed_sec % 60;
+
+  uint8_t palette_count = settings->palette_count > 0 ? settings->palette_count : 1;
+  GColor color_sec = palette_get_color(settings, settings->palette_order[0]);
+  GColor color_min = monochrome ? color_sec
+    : palette_get_color(settings, settings->palette_order[1 % palette_count]);
+  GColor color_hr = monochrome ? color_sec
+    : palette_get_color(settings, settings->palette_order[2 % palette_count]);
+
+  uint8_t slot_lit[3] = {
+    (uint8_t)seconds,
+    (uint8_t)minutes,
+    hours >= 60 ? 60 : (uint8_t)hours
+  };
+  GColor slot_color[3] = { color_sec, color_min, color_hr };
+
+  if (ring_order == STOPWATCH_RING_SECONDS_INNER && total_rings > 1) {
+    for (int i = 0; i < total_rings / 2; i++) {
+      int j = total_rings - 1 - i;
+      uint8_t tmp_lit = slot_lit[i];
+      slot_lit[i] = slot_lit[j];
+      slot_lit[j] = tmp_lit;
+      GColor tmp_col = slot_color[i];
+      slot_color[i] = slot_color[j];
+      slot_color[j] = tmp_col;
+    }
+  }
+
+  int ring_thickness;
+  int gap_px;
+  get_ring_layout(total_rings, &ring_thickness, &gap_px);
+
+  int current_inset = 2;
+  for (int i = 0; i < total_rings; i++) {
+    RingMask *ring = &mask->rings[mask->count++];
+    ring->rect = grect_inset(bounds, GEdgeInsets(current_inset));
+    ring->thickness = ring_thickness;
+    ring->progress = (float)slot_lit[i] / 60.0f;
+    ring->start_pos = (RingStartPos)settings->ring_start;
+    ring->direction = (RingDirection)settings->ring_dir;
+    ring->dither_style = dither_style;
+    ring->dither_percent = dither_percent;
+    ring->border_width = border_width;
+    ring->color = slot_color[i];
+    ring->is_segmented = true;
+    ring->is_countdown = false;
+    ring->lit_segments = slot_lit[i];
+    ring->stopwatch_border_style = border_style;
+    current_inset += ring_thickness + gap_px;
+  }
+}
+
+static void render_segmented_timer_rings_prepare_mask(GRect bounds, uint32_t remaining_sec,
+                                                      GColor mono_color,
+                                                      bool monochrome,
+                                                      const AppSettings *settings,
+                                                      RingOrder ring_order,
+                                                      RingDirection direction,
+                                                      StopwatchBorderStyle border_style,
+                                                      RingDitherStyle dither_style,
+                                                      uint8_t dither_percent,
+                                                      uint8_t border_width,
+                                                      bool force_full_ring,
+                                                      RingMaskState *mask) {
+  mask->count = 0;
+  int total_rings = force_full_ring ? 1 : render_stopwatch_ring_count(remaining_sec);
+  uint8_t slot_lit[3];
+  GColor slot_color[3];
+  if (force_full_ring) {
+    slot_lit[0] = 60;
+    slot_lit[1] = 0;
+    slot_lit[2] = 0;
+    slot_color[0] = mono_color;
+    slot_color[1] = mono_color;
+    slot_color[2] = mono_color;
+  } else {
+    uint32_t hours = remaining_sec / 3600;
+    uint32_t minutes = (remaining_sec % 3600) / 60;
+    uint32_t seconds = remaining_sec % 60;
+    slot_lit[0] = (uint8_t)seconds;
+    slot_lit[1] = (uint8_t)minutes;
+    slot_lit[2] = hours >= 60 ? 60 : (uint8_t)hours;
+
+    uint8_t palette_count = settings->palette_count > 0 ? settings->palette_count : 1;
+    slot_color[0] = monochrome ? mono_color
+      : palette_get_color(settings, settings->palette_order[0]);
+    slot_color[1] = monochrome ? mono_color
+      : palette_get_color(settings, settings->palette_order[1 % palette_count]);
+    slot_color[2] = monochrome ? mono_color
+      : palette_get_color(settings, settings->palette_order[2 % palette_count]);
+
+    if (ring_order == RING_ORDER_ASCENDING && total_rings > 1) {
+      for (int i = 0; i < total_rings / 2; i++) {
+        int j = total_rings - 1 - i;
+        uint8_t tmp_lit = slot_lit[i];
+        slot_lit[i] = slot_lit[j];
+        slot_lit[j] = tmp_lit;
+        GColor tmp_col = slot_color[i];
+        slot_color[i] = slot_color[j];
+        slot_color[j] = tmp_col;
+      }
+    }
+  }
+
+  int ring_thickness;
+  int gap_px;
+  get_ring_layout(total_rings, &ring_thickness, &gap_px);
+
+  int current_inset = 2;
+  for (int i = 0; i < total_rings; i++) {
+    RingMask *ring = &mask->rings[mask->count++];
+    ring->rect = grect_inset(bounds, GEdgeInsets(current_inset));
+    ring->thickness = ring_thickness;
+    ring->progress = (float)slot_lit[i] / 60.0f;
+    ring->start_pos = (RingStartPos)settings->ring_start;
+    ring->direction = direction;
+    ring->dither_style = dither_style;
+    ring->dither_percent = dither_percent;
+    ring->border_width = border_width;
+    ring->color = slot_color[i];
+    ring->is_segmented = true;
+    ring->is_countdown = true;
+    ring->lit_segments = slot_lit[i];
+    ring->stopwatch_border_style = border_style;
+    current_inset += ring_thickness + gap_px;
   }
 }
 
@@ -610,6 +1003,19 @@ static bool rect_ring_covers_point(const RingMask *ring, GPoint point) {
 GColor render_rings_color_at_point(const RingMaskState *mask, GPoint point) {
   GColor color = GColorBlack;
   for (int i = 0; i < mask->count; i++) {
+    if (mask->rings[i].is_segmented) {
+#if defined(PBL_ROUND)
+      SegmentPixelState state = round_segmented_pixel_state(&mask->rings[i], point.x, point.y);
+#else
+      SegmentPixelState state = rect_segmented_pixel_state(&mask->rings[i], point.x, point.y);
+#endif
+      if (state != SEG_PIXEL_OUTSIDE) {
+        GColor pixel_color = GColorBlack;
+        segmented_ring_pixel_color(&mask->rings[i], state, point.x, point.y, &pixel_color);
+        color = pixel_color;
+      }
+      continue;
+    }
 #if defined(PBL_ROUND)
     bool solid = round_ring_covers_point(&mask->rings[i], point);
     bool track = round_ring_track_covers_point(&mask->rings[i], point);
@@ -624,6 +1030,48 @@ GColor render_rings_color_at_point(const RingMaskState *mask, GPoint point) {
     }
   }
   return color;
+}
+
+void render_stopwatch_rings(GContext *ctx, GRect bounds, uint32_t elapsed_sec,
+                            const AppSettings *settings,
+                            StopwatchRingOrder ring_order, bool monochrome,
+                            StopwatchBorderStyle border_style,
+                            RingDitherStyle dither_style, uint8_t dither_percent,
+                            uint8_t border_width, RingMaskState *mask) {
+  render_stopwatch_rings_prepare_mask(bounds, elapsed_sec, settings, ring_order,
+                                      monochrome, border_style, dither_style,
+                                      dither_percent, border_width, mask);
+  for (int i = 0; i < mask->count; i++) {
+    const RingMask *ring = &mask->rings[i];
+#if defined(PBL_ROUND)
+    draw_round_segmented_ring(ctx, ring);
+#else
+    draw_rect_segmented_box(ctx, ring);
+#endif
+  }
+}
+
+void render_segmented_timer_rings(GContext *ctx, GRect bounds, uint32_t remaining_sec,
+                                  GColor mono_color, bool monochrome,
+                                  const AppSettings *settings,
+                                  RingOrder ring_order, RingDirection direction,
+                                  StopwatchBorderStyle border_style,
+                                  RingDitherStyle dither_style, uint8_t dither_percent,
+                                  uint8_t border_width, bool force_full_ring,
+                                  RingMaskState *mask) {
+  render_segmented_timer_rings_prepare_mask(bounds, remaining_sec, mono_color,
+                                            monochrome, settings,
+                                            ring_order, direction, border_style,
+                                            dither_style, dither_percent, border_width,
+                                            force_full_ring, mask);
+  for (int i = 0; i < mask->count; i++) {
+    const RingMask *ring = &mask->rings[i];
+#if defined(PBL_ROUND)
+    draw_round_segmented_ring(ctx, ring);
+#else
+    draw_rect_segmented_box(ctx, ring);
+#endif
+  }
 }
 
 void render_active_rings(GContext *ctx, GRect bounds, const ActiveTimer *active, int active_count,

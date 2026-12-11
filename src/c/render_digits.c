@@ -7,8 +7,9 @@
 #define GLYPH_M 12
 #define GLYPH_S 13
 #define GLYPH_PLUS 14
+#define GLYPH_DOT 15
 
-static const uint8_t DOT_DIGITS[15][9] = {
+static const uint8_t DOT_DIGITS[16][9] = {
   {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x11, 0x11, 0x0E}, // 0
   {0x04, 0x0C, 0x14, 0x04, 0x04, 0x04, 0x04, 0x04, 0x1F}, // 1
   {0x0E, 0x11, 0x01, 0x01, 0x06, 0x08, 0x10, 0x10, 0x1F}, // 2
@@ -23,7 +24,8 @@ static const uint8_t DOT_DIGITS[15][9] = {
   {0x10, 0x10, 0x10, 0x10, 0x1E, 0x11, 0x11, 0x11, 0x11}, // h (index 11)
   {0x00, 0x00, 0x00, 0x00, 0x0A, 0x15, 0x15, 0x15, 0x15}, // m (index 12)
   {0x00, 0x00, 0x00, 0x00, 0x0F, 0x10, 0x0E, 0x01, 0x1E}, // s (index 13)
-  {0x00, 0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00, 0x00}  // + (index 14)
+  {0x00, 0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00, 0x00}, // + (index 14)
+  {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C}  // . (index 15)
 };
 
 // 7-Segment bitmask: bit0=A(top), bit1=B(TR), bit2=C(BR), bit3=D(bot), bit4=E(BL), bit5=F(TL), bit6=G(mid)
@@ -395,6 +397,33 @@ static void draw_lcd_glyph(GContext *ctx, int glyph_idx, GRect cell, GColor colo
         }
         draw_clock_rect(ctx, core, color, ring_mask, false);
       }
+    }
+    return;
+  }
+
+  if (glyph_idx == GLYPH_DOT) {
+    int base_size = cell.size.w / 3;
+    if (base_size < 2) base_size = 2;
+    int sz = base_size + weight;
+    if (sz > cell.size.w / 2) sz = cell.size.w / 2;
+    if (sz < 2) sz = 2;
+    int x = cell.origin.x + (cell.size.w - sz) / 2;
+    int y = cell.origin.y + cell.size.h - sz;
+    GRect dot = GRect(x, y, sz, sz);
+    GColor surface = real_light && color.argb == GColorWhite.argb ?
+      GColorLightGray : color;
+    draw_clock_rect(ctx, dot, surface, ring_mask, false);
+    if (real_light) {
+      GRect core = dot;
+      if (core.size.w > 2) {
+        core.origin.x++;
+        core.size.w -= 2;
+      }
+      if (core.size.h > 2) {
+        core.origin.y++;
+        core.size.h -= 2;
+      }
+      draw_clock_rect(ctx, core, GColorWhite, ring_mask, false);
     }
     return;
   }
@@ -921,11 +950,8 @@ GSize render_time_digits_aligned_size(uint32_t seconds, GSize max_size,
   return measure_time_value(seconds, max_size, hour_digits);
 }
 
-static void render_time_digits_internal(GContext *ctx, uint32_t seconds, GRect box,
-                                        DigitFontStyle style, GColor color,
-                                        bool real_light, int fixed_hour_digits) {
-  int glyphs[16];
-  int count = build_time_glyphs(seconds, glyphs, fixed_hour_digits);
+static void render_glyph_sequence(GContext *ctx, const int *glyphs, int count, GRect box,
+                                  DigitFontStyle style, GColor color, bool real_light) {
   int char_w, char_h, total_w;
   if (!measure_time_digits(count, box.size, &char_w, &char_h, &total_w)) return;
 
@@ -943,7 +969,11 @@ static void render_time_digits_internal(GContext *ctx, uint32_t seconds, GRect b
       continue;
     }
     if (style == FONT_IMPORTED && s_custom_font_loaded) {
-      draw_custom_glyph(ctx, glyphs[i], cell, color, NULL, real_light, 0);
+      if (glyphs[i] < CUSTOM_FONT_GLYPH_COUNT) {
+        draw_custom_glyph(ctx, glyphs[i], cell, color, NULL, real_light, 0);
+      } else {
+        draw_lcd_glyph(ctx, glyphs[i], cell, color, NULL, real_light, 0, false);
+      }
     } else if (style == FONT_DOT_MATRIX || style == FONT_IMPORTED) {
       draw_dot_glyph(ctx, glyphs[i], cell, color, NULL, real_light, 0);
     } else {
@@ -956,6 +986,14 @@ static void render_time_digits_internal(GContext *ctx, uint32_t seconds, GRect b
   }
 }
 
+static void render_time_digits_internal(GContext *ctx, uint32_t seconds, GRect box,
+                                        DigitFontStyle style, GColor color,
+                                        bool real_light, int fixed_hour_digits) {
+  int glyphs[16];
+  int count = build_time_glyphs(seconds, glyphs, fixed_hour_digits);
+  render_glyph_sequence(ctx, glyphs, count, box, style, color, real_light);
+}
+
 void render_time_digits(GContext *ctx, uint32_t seconds, GRect box, DigitFontStyle style,
                         GColor color, bool real_light) {
   render_time_digits_internal(ctx, seconds, box, style, color, real_light, -1);
@@ -965,6 +1003,139 @@ void render_time_digits_aligned(GContext *ctx, uint32_t seconds, GRect box,
                                 DigitFontStyle style, GColor color, bool real_light,
                                 uint8_t hour_digits) {
   render_time_digits_internal(ctx, seconds, box, style, color, real_light, hour_digits);
+}
+
+static int build_stopwatch_glyphs(uint64_t elapsed_ms, uint8_t frac_digits,
+                                  int *glyphs, int fixed_hour_digits) {
+  int count = 0;
+  uint32_t total_sec = (uint32_t)(elapsed_ms / 1000ULL);
+  uint32_t ms = (uint32_t)(elapsed_ms % 1000ULL);
+  uint32_t hrs = total_sec / 3600;
+  uint32_t mins = (total_sec % 3600) / 60;
+  uint32_t secs = total_sec % 60;
+
+  if (fixed_hour_digits >= 0) {
+    if (fixed_hour_digits > 0) {
+      append_padded_number(glyphs, &count, hrs, fixed_hour_digits);
+      glyphs[count++] = GLYPH_COLON;
+      append_two_digits(glyphs, &count, mins);
+      glyphs[count++] = GLYPH_COLON;
+    } else if (hrs > 0) {
+      append_number(glyphs, &count, hrs);
+      glyphs[count++] = GLYPH_COLON;
+      append_two_digits(glyphs, &count, mins);
+      glyphs[count++] = GLYPH_COLON;
+    } else {
+      if (mins < 10) {
+        glyphs[count++] = -1;
+        glyphs[count++] = mins;
+      } else {
+        append_two_digits(glyphs, &count, mins);
+      }
+      glyphs[count++] = GLYPH_COLON;
+    }
+    append_two_digits(glyphs, &count, secs);
+  } else if (hrs > 0) {
+    append_number(glyphs, &count, hrs);
+    glyphs[count++] = GLYPH_COLON;
+    append_two_digits(glyphs, &count, mins);
+    glyphs[count++] = GLYPH_COLON;
+    append_two_digits(glyphs, &count, secs);
+  } else {
+    append_number(glyphs, &count, mins);
+    glyphs[count++] = GLYPH_COLON;
+    append_two_digits(glyphs, &count, secs);
+  }
+
+  if (frac_digits == 2) {
+    glyphs[count++] = GLYPH_DOT;
+    append_two_digits(glyphs, &count, ms / 10);
+  } else if (frac_digits == 3) {
+    glyphs[count++] = GLYPH_DOT;
+    append_padded_number(glyphs, &count, ms, 3);
+  }
+
+  return count;
+}
+
+GSize render_stopwatch_digits_size(uint64_t elapsed_ms, uint8_t frac_digits,
+                                   GSize max_size, int fixed_hour_digits) {
+  int glyphs[16];
+  int count = build_stopwatch_glyphs(elapsed_ms, frac_digits, glyphs, fixed_hour_digits);
+  int char_w, char_h, total_w;
+  if (!measure_time_digits(count, max_size, &char_w, &char_h, &total_w)) {
+    return GSize(0, 0);
+  }
+  return GSize(total_w, char_h);
+}
+
+void render_stopwatch_digits(GContext *ctx, uint64_t elapsed_ms, uint8_t frac_digits,
+                             GRect box, DigitFontStyle style, GColor color,
+                             bool real_light, int fixed_hour_digits) {
+  int glyphs[16];
+  int count = build_stopwatch_glyphs(elapsed_ms, frac_digits, glyphs, fixed_hour_digits);
+  render_glyph_sequence(ctx, glyphs, count, box, style, color, real_light);
+}
+
+static void draw_stopwatch_icon_pass(GContext *ctx, int cx, int cy, int radius,
+                                     int stem_h, int crown_half, int stroke_w,
+                                     GColor color) {
+  graphics_context_set_stroke_color(ctx, color);
+  graphics_context_set_fill_color(ctx, color);
+  graphics_context_set_stroke_width(ctx, stroke_w);
+
+  // Watch body
+  graphics_draw_circle(ctx, GPoint(cx, cy), radius);
+
+  // Top stem and crown pusher
+  int top_y = cy - radius - stem_h;
+  graphics_draw_line(ctx, GPoint(cx, cy - radius), GPoint(cx, top_y));
+  graphics_draw_line(ctx, GPoint(cx - crown_half, top_y),
+                     GPoint(cx + crown_half, top_y));
+
+  // Side pusher at ~45 deg upper-right
+  int diag_in = (radius * 71) / 100;
+  int diag_out = ((radius + stem_h) * 71) / 100;
+  if (diag_out <= diag_in) diag_out = diag_in + 1;
+  graphics_draw_line(ctx, GPoint(cx + diag_in, cy - diag_in),
+                     GPoint(cx + diag_out, cy - diag_out));
+
+  // Stopwatch hand pointing upper-right (~1:30)
+  int hand_x = (radius * 45) / 100;
+  int hand_y = (radius * 55) / 100;
+  if (hand_x < 2) hand_x = 2;
+  if (hand_y < 2) hand_y = 2;
+  graphics_draw_line(ctx, GPoint(cx, cy), GPoint(cx + hand_x, cy - hand_y));
+
+  if (radius >= 6) {
+    int dot_r = stroke_w > 1 ? stroke_w - 1 : 1;
+    graphics_fill_circle(ctx, GPoint(cx, cy), dot_r);
+  }
+}
+
+void render_stopwatch_icon(GContext *ctx, GRect box, GColor color, bool real_light) {
+  int size = box.size.w < box.size.h ? box.size.w : box.size.h;
+  if (size < 8) return;
+
+  int stroke_w = size >= 40 ? 3 : (size >= 18 ? 2 : 1);
+  int stem_h = size / 6;
+  if (stem_h < 2) stem_h = 2;
+  int radius = (size - stem_h - stroke_w - 2) / 2;
+  if (radius < 3) radius = 3;
+  int crown_half = radius / 2;
+  if (crown_half < 2) crown_half = 2;
+
+  int cx = box.origin.x + box.size.w / 2;
+  int cy = box.origin.y + (box.size.h + stem_h) / 2;
+
+  GColor surface = real_light && color.argb == GColorWhite.argb
+    ? GColorLightGray : color;
+  draw_stopwatch_icon_pass(ctx, cx, cy, radius, stem_h, crown_half, stroke_w, surface);
+  if (real_light && stroke_w >= 2) {
+    int core_w = stroke_w > 2 ? stroke_w - 2 : 1;
+    draw_stopwatch_icon_pass(ctx, cx, cy, radius, stem_h, crown_half, core_w, GColorWhite);
+  }
+  graphics_context_set_stroke_width(ctx, 1);
 }
 
 void render_edit_pencil_icon(GContext *ctx, GPoint center, GColor color) {

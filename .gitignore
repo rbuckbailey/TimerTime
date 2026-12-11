@@ -1,0 +1,23 @@
+# Pebble SDK / Waf build artifacts
+build/
+.lock-waf_*
+.waf*
+*.pbw
+
+# Node / npm
+node_modules/
+npm-debug.log*
+.npm
+
+# Python bytecode (Waf / Pebble tooling)
+__pycache__/
+*.py[cod]
+
+# macOS
+.DS_Store
+._*
+
+# Editor swap/backup files
+*.swp
+*.swo
+*~
