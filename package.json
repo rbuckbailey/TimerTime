@@ -67,7 +67,8 @@
       "KEY_TIMER_SEGMENTED": 238,
       "KEY_TIMER_SEGMENTED_STYLE": 239,
       "KEY_TIMER_SEGMENTED_DIR": 240,
-      "KEY_TIMER_SEGMENTED_MONO": 241
+      "KEY_TIMER_SEGMENTED_MONO": 241,
+      "KEY_ALARM_CONTROLS": 242
     },
     "resources": {
 "media": [

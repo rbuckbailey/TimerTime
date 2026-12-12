@@ -231,6 +231,7 @@ Pebble.addEventListener('webviewclosed', function(e) {
     KEY_CLOCK_ALIGN: getIntegerSetting(settings, 'KEY_CLOCK_ALIGN', 1),
     KEY_PIN_THRESHOLD: getIntegerSetting(settings, 'KEY_PIN_THRESHOLD', 30),
     KEY_ALARM_VIBRATION: getIntegerSetting(settings, 'KEY_ALARM_VIBRATION', 2),
+    KEY_ALARM_CONTROLS: getIntegerSetting(settings, 'KEY_ALARM_CONTROLS', 0),
     KEY_SNOOZE_MINUTES: getIntegerSetting(settings, 'KEY_SNOOZE_MINUTES', 1),
     KEY_ALARM_FLASH: getBooleanSetting(settings, 'KEY_ALARM_FLASH', true),
     KEY_LCD_REAL_LIGHT: getBooleanSetting(settings, 'KEY_LCD_REAL_LIGHT', false),

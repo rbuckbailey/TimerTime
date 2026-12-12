@@ -21,7 +21,7 @@ module.exports = [
         "type": "toggle",
         "messageKey": "KEY_TOUCH_SINGLE_TAP_DISMISS",
         "label": "Dismiss Alarm with One Tap",
-        "description": "By default, the center of the alarm requires a double-tap to dismiss.",
+        "description": "By default, tapping the Dismiss area of the alarm requires a double-tap.",
         "defaultValue": false
       }
     ]
@@ -307,6 +307,18 @@ module.exports = [
       {
         "type": "heading",
         "defaultValue": "Alerts & Timeline"
+      },
+      {
+        "type": "select",
+        "messageKey": "KEY_ALARM_CONTROLS",
+        "label": "Alarm Controls",
+        "description": "Choose how buttons, taps, and swipes map to Snooze, Repeat, and Dismiss on alarms (and Edit/Cancel on running timers). Back always dismisses.",
+        "defaultValue": "0",
+        "options": [
+          { "label": "Pebble OS (Up: Snooze, Sel: Repeat, Down: Dismiss)", "value": "0" },
+          { "label": "Swipe Up Dismiss (Up: Dismiss, Sel: Repeat, Down: Snooze)", "value": "1" },
+          { "label": "Classic (Up: Repeat, Sel: Dismiss, Down: Snooze)", "value": "2" }
+        ]
       },
       {
         "type": "select",

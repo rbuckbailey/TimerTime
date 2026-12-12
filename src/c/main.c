@@ -98,6 +98,7 @@ static ActiveTimer s_alarm_timer;
 static bool s_alarm_timer_valid = false;
 static time_t s_alarm_started_at = 0;
 static AlarmVibration s_alarm_vibration = ALARM_VIBE_DOUBLE;
+static AlarmControlLayout s_alarm_controls = ALARM_CONTROLS_PEBBLE_OS;
 static uint8_t s_snooze_minutes = 1;
 static bool s_alarm_flash_enabled = true;
 static bool s_alarm_flash_active = false;
@@ -115,12 +116,23 @@ static bool s_touch_long_press_fired = false;
 static bool s_touch_ignore_next_tap = false;
 static GPoint s_touch_start_point;
 static AppTimer *s_touch_hold_timer;
-static AppTimer *s_alarm_dismiss_timer;
+typedef struct {
+  AppScreenState screen;
+  bool alarm_ringing;
+  bool select_action_menu_open;
+  bool timer_action_menu_open;
+  bool creator_palette_open;
+  bool prompt_save_or_once;
+  int target;
+  GPoint point;
+} TouchDoubleTapState;
+static AppTimer *s_touch_double_tap_timer;
+static TouchDoubleTapState s_touch_double_tap_state;
 static int32_t s_wheel_last_angle = 0;
 static int s_wheel_start_radius = 0;
 static bool s_wheel_tracking = false;
 static bool s_wheel_drag_moved = false;
-static void cancel_alarm_double_tap(void);
+static void cancel_touch_double_tap(void);
 #endif
 
 static void stop_alarm_flash(void) {
@@ -398,7 +410,7 @@ static void play_alarm_vibration(void) {
 
 static void start_alarm(const ActiveTimer *timer, time_t now) {
 #if defined(PBL_TOUCH)
-  cancel_alarm_double_tap();
+  cancel_touch_double_tap();
 #endif
   stop_select_animation(true);
   stop_alarm_flash();
@@ -748,7 +760,7 @@ static void save_and_run_creator_timer(void) {
 
 static void stop_alarm(void) {
 #if defined(PBL_TOUCH)
-  cancel_alarm_double_tap();
+  cancel_touch_double_tap();
 #endif
   stop_alarm_flash();
   s_alarm_ringing = false;
@@ -767,7 +779,7 @@ static void repeat_alarm_timer(void) {
 
   ActiveTimer timer = s_alarm_timer;
 #if defined(PBL_TOUCH)
-  cancel_alarm_double_tap();
+  cancel_touch_double_tap();
 #endif
   stop_alarm_flash();
   s_alarm_ringing = false;
@@ -781,7 +793,7 @@ static void snooze_alarm(bool subtract_response_time) {
   if (!s_alarm_ringing) return;
 
 #if defined(PBL_TOUCH)
-  cancel_alarm_double_tap();
+  cancel_touch_double_tap();
 #endif
   stop_alarm_flash();
   uint32_t duration = (uint32_t)s_snooze_minutes * 60;
@@ -798,6 +810,63 @@ static void snooze_alarm(bool subtract_response_time) {
   vibes_cancel();
   s_editing_active_idx = -1;
   start_timer_instance(duration, color_idx, true);
+}
+
+typedef enum {
+  ALARM_ACTION_SNOOZE = 0,
+  ALARM_ACTION_REPEAT,
+  ALARM_ACTION_DISMISS
+} AlarmAction;
+
+static AlarmAction alarm_action_for_top(void) {
+  switch (s_alarm_controls) {
+    case ALARM_CONTROLS_SWIPE_UP_DISMISS: return ALARM_ACTION_DISMISS;
+    case ALARM_CONTROLS_CLASSIC: return ALARM_ACTION_REPEAT;
+    case ALARM_CONTROLS_PEBBLE_OS:
+    default: return ALARM_ACTION_SNOOZE;
+  }
+}
+
+static AlarmAction alarm_action_for_center(void) {
+  switch (s_alarm_controls) {
+    case ALARM_CONTROLS_CLASSIC: return ALARM_ACTION_DISMISS;
+    case ALARM_CONTROLS_SWIPE_UP_DISMISS:
+    case ALARM_CONTROLS_PEBBLE_OS:
+    default: return ALARM_ACTION_REPEAT;
+  }
+}
+
+static AlarmAction alarm_action_for_bottom(void) {
+  switch (s_alarm_controls) {
+    case ALARM_CONTROLS_SWIPE_UP_DISMISS:
+    case ALARM_CONTROLS_CLASSIC: return ALARM_ACTION_SNOOZE;
+    case ALARM_CONTROLS_PEBBLE_OS:
+    default: return ALARM_ACTION_DISMISS;
+  }
+}
+
+static const char *alarm_action_label(AlarmAction action) {
+  switch (action) {
+    case ALARM_ACTION_SNOOZE: return "Snooze";
+    case ALARM_ACTION_REPEAT: return "Repeat";
+    case ALARM_ACTION_DISMISS:
+    default: return "Dismiss";
+  }
+}
+
+static void perform_alarm_action(AlarmAction action) {
+  switch (action) {
+    case ALARM_ACTION_SNOOZE:
+      snooze_alarm(false);
+      break;
+    case ALARM_ACTION_REPEAT:
+      repeat_alarm_timer();
+      break;
+    case ALARM_ACTION_DISMISS:
+    default:
+      if (s_alarm_ringing) stop_alarm();
+      break;
+  }
 }
 
 static void remove_active_timer(int idx) {
@@ -1562,11 +1631,13 @@ static void draw_creator_screen(GContext *ctx, GRect bounds) {
     GRect popup = GRect(center.x - 56, center.y - 56, 112, 112);
     draw_device_popup_shape(ctx, popup, GColorDarkGray, active_col, 18, true);
     graphics_context_set_text_color(ctx, GColorWhite);
+    bool show_touch_hints = false;
 #if defined(PBL_TOUCH)
-    const char *prompt = "Tap/SEL: Save+Run\nTap/DOWN: Once";
-#else
-    const char *prompt = "UP/SEL: Save+Run\nDOWN: Once Only";
+    show_touch_hints = touch_service_is_enabled();
 #endif
+    const char *prompt = show_touch_hints
+      ? "Tap/SEL: Save+Run\nTap/DOWN: Once"
+      : "UP/SEL: Save+Run\nDOWN: Once Only";
     graphics_draw_text(ctx, prompt, fonts_get_system_font(FONT_KEY_GOTHIC_14),
                        GRect(center.x - 50, center.y - 20, 100, 40),
                        GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
@@ -1575,11 +1646,12 @@ static void draw_creator_screen(GContext *ctx, GRect bounds) {
     if (s_color_flash_ticks > 0) {
       snprintf(hint, sizeof(hint), "Color: %s", palette_get_name(s_edit_color_idx));
     } else {
- #if defined(PBL_TOUCH)
-      snprintf(hint, sizeof(hint), "Hold time: Palette");
- #else
-      snprintf(hint, sizeof(hint), "Hold SEL: Color");
- #endif
+      bool show_touch_hints = false;
+#if defined(PBL_TOUCH)
+      show_touch_hints = touch_service_is_enabled();
+#endif
+      snprintf(hint, sizeof(hint),
+               show_touch_hints ? "Hold time: Palette" : "Hold SEL: Color");
     }
     graphics_context_set_text_color(ctx, active_col);
     graphics_draw_text(ctx, hint, fonts_get_system_font(FONT_KEY_GOTHIC_14),
@@ -1778,6 +1850,36 @@ static void format_stopwatch_lap_text(uint16_t lap_num, uint64_t lap_ms,
                (unsigned long)mins, (unsigned long)secs);
     }
   }
+}
+
+static bool running_action_cancel_on_top(void) {
+  return s_alarm_controls == ALARM_CONTROLS_SWIPE_UP_DISMISS;
+}
+
+static void perform_running_action_cancel_or_close(void) {
+  if (s_timer_action_is_stopwatch) {
+    close_stopwatch();
+    return;
+  }
+  int idx = s_timer_action_idx >= 0 ? s_timer_action_idx :
+    get_featured_active_index(time(NULL));
+  remove_active_timer(idx);
+  mark_canvas_dirty();
+}
+
+static void perform_running_action_edit_or_reset(void) {
+  if (s_timer_action_is_stopwatch) {
+    s_timer_action_menu_open = false;
+    s_timer_action_is_stopwatch = false;
+    s_timer_action_idx = -1;
+    reset_stopwatch();
+    return;
+  }
+  int idx = s_timer_action_idx >= 0 ? s_timer_action_idx :
+    get_featured_active_index(time(NULL));
+  s_timer_action_menu_open = false;
+  s_timer_action_idx = -1;
+  open_creator_edit_active(idx);
 }
 
 static void draw_running_screen(GContext *ctx, GRect bounds, time_t now) {
@@ -2044,23 +2146,24 @@ static void draw_running_screen(GContext *ctx, GRect bounds, time_t now) {
                s_active[s_timer_action_idx].is_paused) {
       pause_resume = "Resume";
     }
+    bool show_touch_hints = false;
+#if defined(PBL_TOUCH)
+    show_touch_hints = touch_service_is_enabled();
+#endif
+    bool cancel_on_top = running_action_cancel_on_top();
+    const char *top_action = s_timer_action_is_stopwatch
+      ? (cancel_on_top ? "Close" : "Reset")
+      : (cancel_on_top ? "Cancel" : "Edit");
+    const char *bottom_action = s_timer_action_is_stopwatch
+      ? (cancel_on_top ? "Reset" : "Close")
+      : (cancel_on_top ? "Edit" : "Cancel");
     char menu_text[64];
-    if (s_timer_action_is_stopwatch) {
-#if defined(PBL_TOUCH)
-      snprintf(menu_text, sizeof(menu_text), "Swipe up: Close\nTap: %s\nSwipe down: Reset",
-               pause_resume);
-#else
-      snprintf(menu_text, sizeof(menu_text), "UP: Close\nSEL: %s\nDOWN: Reset",
-               pause_resume);
-#endif
+    if (show_touch_hints) {
+      snprintf(menu_text, sizeof(menu_text), "Swipe up: %s\nTap: %s\nSwipe down: %s",
+               top_action, pause_resume, bottom_action);
     } else {
-#if defined(PBL_TOUCH)
-      snprintf(menu_text, sizeof(menu_text), "Swipe up: Cancel\nTap: %s\nSwipe down: Edit",
-               pause_resume);
-#else
-      snprintf(menu_text, sizeof(menu_text), "UP: Cancel\nSEL: %s\nDOWN: Edit",
-               pause_resume);
-#endif
+      snprintf(menu_text, sizeof(menu_text), "UP: %s\nSEL: %s\nDOWN: %s",
+               top_action, pause_resume, bottom_action);
     }
     graphics_draw_text(ctx, menu_text, fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
                        GRect(modal.origin.x + 6, center.y - 30,
@@ -2180,25 +2283,59 @@ static void canvas_update_proc(Layer *layer, GContext *ctx) {
                             palette_get_color(&s_settings, s_alarm_color_idx),
                             GColorBlack, 18, false);
     graphics_context_set_text_color(ctx, GColorBlack);
+    bool show_touch_hints = false;
 #if defined(PBL_TOUCH)
-    graphics_draw_text(ctx, "Swipe up / tap\nRepeat",
-                       fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                       GRect(center.x - 56, center.y - 53, 112, 34),
-                       GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
-    graphics_draw_text(ctx, "TIME'S UP!\nDouble-tap center",
-                       fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                       GRect(center.x - 56, center.y - 17, 112, 34),
-                       GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
-    graphics_draw_text(ctx, "Swipe down / tap\nSnooze",
-                       fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                       GRect(center.x - 56, center.y + 19, 112, 34),
-                       GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
-#else
-    graphics_draw_text(ctx, "TIME'S UP!\nUP: Repeat\nDOWN: Snooze\nSEL/BACK: Dismiss",
-                       fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                       GRect(center.x - 56, center.y - 36, 112, 72),
-                       GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
+    show_touch_hints = touch_service_is_enabled();
 #endif
+    if (show_touch_hints) {
+      AlarmAction top_action = alarm_action_for_top();
+      AlarmAction center_action = alarm_action_for_center();
+      AlarmAction bottom_action = alarm_action_for_bottom();
+      char top_buf[32];
+      char center_buf[32];
+      char bottom_buf[32];
+      if (top_action == ALARM_ACTION_DISMISS && !s_touch_single_tap_dismiss) {
+        snprintf(top_buf, sizeof(top_buf), "Swipe / 2x tap\nDismiss");
+      } else {
+        snprintf(top_buf, sizeof(top_buf), "Swipe up / tap\n%s",
+                 alarm_action_label(top_action));
+      }
+      if (center_action == ALARM_ACTION_DISMISS && s_touch_single_tap_dismiss) {
+        snprintf(center_buf, sizeof(center_buf), "TIME'S UP!\nTap: Dismiss");
+      } else {
+        snprintf(center_buf, sizeof(center_buf), "TIME'S UP!\n2x tap: %s",
+                 alarm_action_label(center_action));
+      }
+      if (bottom_action == ALARM_ACTION_DISMISS && !s_touch_single_tap_dismiss) {
+        snprintf(bottom_buf, sizeof(bottom_buf), "Swipe / 2x tap\nDismiss");
+      } else {
+        snprintf(bottom_buf, sizeof(bottom_buf), "Swipe down / tap\n%s",
+                 alarm_action_label(bottom_action));
+      }
+      graphics_draw_text(ctx, top_buf,
+                         fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+                         GRect(center.x - 56, center.y - 53, 112, 34),
+                         GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
+      graphics_draw_text(ctx, center_buf,
+                         fonts_get_system_font(FONT_KEY_GOTHIC_14),
+                         GRect(center.x - 56, center.y - 17, 112, 34),
+                         GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
+      graphics_draw_text(ctx, bottom_buf,
+                         fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
+                         GRect(center.x - 56, center.y + 19, 112, 34),
+                         GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
+    } else {
+      const char *btn_text =
+        s_alarm_controls == ALARM_CONTROLS_SWIPE_UP_DISMISS
+          ? "TIME'S UP!\nUP/BACK: Dismiss\nSEL: Repeat\nDOWN: Snooze"
+          : (s_alarm_controls == ALARM_CONTROLS_CLASSIC
+               ? "TIME'S UP!\nUP: Repeat\nDOWN: Snooze\nSEL/BACK: Dismiss"
+               : "TIME'S UP!\nUP: Snooze\nSEL: Repeat\nDOWN/BACK: Dismiss");
+      graphics_draw_text(ctx, btn_text,
+                         fonts_get_system_font(FONT_KEY_GOTHIC_14),
+                         GRect(center.x - 56, center.y - 36, 112, 72),
+                         GTextOverflowModeWordWrap, GTextAlignmentCenter, NULL);
+    }
     return;
   }
 
@@ -2284,6 +2421,9 @@ static void open_stopwatch_action_menu(void) {
 }
 
 static void up_click_handler(ClickRecognizerRef recognizer, void *context) {
+#if defined(PBL_TOUCH)
+  cancel_touch_double_tap();
+#endif
   reset_select_idle_timeout();
   if (should_ignore_alarm_repeat(recognizer)) return;
   if (s_select_suppress_repeats) {
@@ -2292,7 +2432,7 @@ static void up_click_handler(ClickRecognizerRef recognizer, void *context) {
   }
   if (s_alarm_ringing) {
     s_alarm_action_suppress_repeats = true;
-    repeat_alarm_timer();
+    perform_alarm_action(alarm_action_for_top());
     return;
   }
 
@@ -2317,14 +2457,14 @@ static void up_click_handler(ClickRecognizerRef recognizer, void *context) {
     else if (s_creator_field == CREATOR_FIELD_SECONDS) s_edit_seconds = (s_edit_seconds + 1) % 60;
   } else if (s_screen == SCREEN_RUNNING) {
     if (s_timer_action_menu_open) {
-      if (s_timer_action_is_stopwatch) {
-        close_stopwatch();
-        return;
+      if (click_is_repeating(recognizer)) return;
+      s_select_suppress_repeats = true;
+      if (running_action_cancel_on_top()) {
+        perform_running_action_cancel_or_close();
+      } else {
+        perform_running_action_edit_or_reset();
       }
-      // UP = Cancel timer without deleting its saved preset
-      int idx = s_timer_action_idx >= 0 ? s_timer_action_idx :
-        get_featured_active_index(time(NULL));
-      remove_active_timer(idx);
+      return;
     } else if (s_active_count + (s_stopwatch.is_active ? 1 : 0) > 1) {
       move_featured_item(-1, time(NULL));
     }
@@ -2333,6 +2473,9 @@ static void up_click_handler(ClickRecognizerRef recognizer, void *context) {
 }
 
 static void down_click_handler(ClickRecognizerRef recognizer, void *context) {
+#if defined(PBL_TOUCH)
+  cancel_touch_double_tap();
+#endif
   reset_select_idle_timeout();
   if (should_ignore_alarm_repeat(recognizer)) return;
   if (s_select_suppress_repeats) {
@@ -2341,7 +2484,7 @@ static void down_click_handler(ClickRecognizerRef recognizer, void *context) {
   }
   if (s_alarm_ringing) {
     s_alarm_action_suppress_repeats = true;
-    snooze_alarm(false);
+    perform_alarm_action(alarm_action_for_bottom());
     return;
   }
 
@@ -2369,19 +2512,13 @@ static void down_click_handler(ClickRecognizerRef recognizer, void *context) {
     else if (s_creator_field == CREATOR_FIELD_SECONDS) s_edit_seconds = (s_edit_seconds + 59) % 60;
   } else if (s_screen == SCREEN_RUNNING) {
     if (s_timer_action_menu_open) {
-      if (s_timer_action_is_stopwatch) {
-        s_timer_action_menu_open = false;
-        s_timer_action_is_stopwatch = false;
-        s_timer_action_idx = -1;
-        reset_stopwatch();
-        return;
+      if (click_is_repeating(recognizer)) return;
+      s_select_suppress_repeats = true;
+      if (running_action_cancel_on_top()) {
+        perform_running_action_edit_or_reset();
+      } else {
+        perform_running_action_cancel_or_close();
       }
-      // DOWN edits the selected running timer.
-      int idx = s_timer_action_idx >= 0 ? s_timer_action_idx :
-        get_featured_active_index(time(NULL));
-      s_timer_action_menu_open = false;
-      s_timer_action_idx = -1;
-      open_creator_edit_active(idx);
       return;
     } else if (s_active_count + (s_stopwatch.is_active ? 1 : 0) > 1) {
       move_featured_item(1, time(NULL));
@@ -2399,8 +2536,14 @@ static void down_click_handler(ClickRecognizerRef recognizer, void *context) {
 }
 
 static void select_click_handler(ClickRecognizerRef recognizer, void *context) {
+#if defined(PBL_TOUCH)
+  cancel_touch_double_tap();
+#endif
   reset_select_idle_timeout();
-  if (s_alarm_ringing) { dismiss_alarm_if_ringing(); return; }
+  if (s_alarm_ringing) {
+    perform_alarm_action(alarm_action_for_center());
+    return;
+  }
 
   if (s_screen == SCREEN_SELECT) {
     if (s_select_action_menu_open) {
@@ -2473,8 +2616,14 @@ static void select_click_handler(ClickRecognizerRef recognizer, void *context) {
 }
 
 static void select_long_click_handler(ClickRecognizerRef recognizer, void *context) {
+#if defined(PBL_TOUCH)
+  cancel_touch_double_tap();
+#endif
   reset_select_idle_timeout();
-  if (s_alarm_ringing) { dismiss_alarm_if_ringing(); return; }
+  if (s_alarm_ringing) {
+    perform_alarm_action(alarm_action_for_center());
+    return;
+  }
 
   if (s_screen == SCREEN_CREATOR) {
     // Long-press SELECT cycles through the user's configured 1970s color palette
@@ -2500,6 +2649,9 @@ static void select_long_click_handler(ClickRecognizerRef recognizer, void *conte
 }
 
 static void back_click_handler(ClickRecognizerRef recognizer, void *context) {
+#if defined(PBL_TOUCH)
+  cancel_touch_double_tap();
+#endif
   reset_select_idle_timeout();
   if (s_alarm_ringing) { dismiss_alarm_if_ringing(); return; }
 
@@ -2560,7 +2712,15 @@ static void click_config_provider(void *context) {
 
 #if defined(PBL_TOUCH)
 #define TOUCH_LONG_PRESS_MS 550
-#define ALARM_DOUBLE_TAP_MS 450
+#define TOUCH_DOUBLE_TAP_MS 450
+#define TOUCH_DOUBLE_TAP_MAX_DIST 44
+
+typedef enum {
+  ALARM_TAP_OUTSIDE = 0,
+  ALARM_TAP_TOP,
+  ALARM_TAP_CENTER,
+  ALARM_TAP_BOTTOM
+} AlarmTapZone;
 
 static bool touch_point_in_rect(GPoint point, GRect rect) {
   return point.x >= rect.origin.x && point.x < rect.origin.x + rect.size.w &&
@@ -2655,33 +2815,140 @@ static int touch_palette_index_at_point(GPoint point) {
   return -1;
 }
 
-static void cancel_alarm_double_tap(void) {
-  if (s_alarm_dismiss_timer) {
-    app_timer_cancel(s_alarm_dismiss_timer);
-    s_alarm_dismiss_timer = NULL;
+static int touch_creator_field_at_point(GPoint point) {
+  GPoint center = touch_screen_center();
+  int start_x = center.x - 57;
+  int field_y = center.y - 22;
+  for (int i = 0; i < 3; i++) {
+    GRect field = GRect(start_x + i * 40, field_y, 34, 36);
+    if (touch_point_in_rect(point, field)) return i;
+  }
+  return -1;
+}
+
+static AlarmTapZone touch_alarm_zone_at_point(GPoint point) {
+  GPoint center = touch_screen_center();
+  GRect popup = GRect(center.x - 58, center.y - 58, 116, 116);
+  if (!touch_point_in_device_popup(point, popup, 18)) return ALARM_TAP_OUTSIDE;
+  int dy = point.y - center.y;
+  if (dy < -18) return ALARM_TAP_TOP;
+  if (dy > 18) return ALARM_TAP_BOTTOM;
+  return ALARM_TAP_CENTER;
+}
+
+static bool alarm_zone_requires_double_tap(AlarmTapZone zone) {
+  switch (zone) {
+    case ALARM_TAP_TOP:
+      return alarm_action_for_top() == ALARM_ACTION_DISMISS && !s_touch_single_tap_dismiss;
+    case ALARM_TAP_BOTTOM:
+      return alarm_action_for_bottom() == ALARM_ACTION_DISMISS && !s_touch_single_tap_dismiss;
+    case ALARM_TAP_CENTER:
+      return !(alarm_action_for_center() == ALARM_ACTION_DISMISS && s_touch_single_tap_dismiss);
+    case ALARM_TAP_OUTSIDE:
+    default:
+      return true;
   }
 }
 
-static void alarm_double_tap_timeout(void *context) {
+static void cancel_touch_double_tap(void) {
+  if (s_touch_double_tap_timer) {
+    app_timer_cancel(s_touch_double_tap_timer);
+    s_touch_double_tap_timer = NULL;
+  }
+}
+
+static void touch_double_tap_timeout(void *context) {
   (void)context;
-  s_alarm_dismiss_timer = NULL;
+  s_touch_double_tap_timer = NULL;
 }
 
-static void handle_alarm_center_tap(void) {
-  if (s_touch_single_tap_dismiss) {
-    cancel_alarm_double_tap();
-    dismiss_alarm_if_ringing();
-    return;
+static int touch_current_double_tap_target(GPoint point) {
+  if (s_alarm_ringing) return (int)touch_alarm_zone_at_point(point);
+  if (s_screen == SCREEN_SELECT) {
+    if (s_select_action_menu_open) return -2;
+    return touch_select_index_at_point(point);
   }
-  if (s_alarm_dismiss_timer) {
-    cancel_alarm_double_tap();
-    dismiss_alarm_if_ringing();
-    return;
+  if (s_screen == SCREEN_CREATOR) {
+    if (s_creator_palette_open) return -2;
+    if (s_prompt_save_or_once) {
+      GPoint center = touch_screen_center();
+      GRect popup = GRect(center.x - 56, center.y - 56, 112, 112);
+      return touch_point_in_device_popup(point, popup, 18) ? 0 : -1;
+    }
+    return touch_creator_field_at_point(point);
   }
-  s_alarm_dismiss_timer = app_timer_register(ALARM_DOUBLE_TAP_MS,
-                                              alarm_double_tap_timeout, NULL);
-  if (!s_alarm_dismiss_timer) {
-    APP_LOG(APP_LOG_LEVEL_ERROR, "Could not schedule alarm double-tap detection");
+  if (s_screen == SCREEN_RUNNING) {
+    if (s_timer_action_menu_open) return -2;
+    if (touch_stopwatch_at_point(point)) return MAX_ACTIVE_TIMERS;
+    return touch_running_timer_at_point(point);
+  }
+  return -1;
+}
+
+static bool touch_matches_pending_double_tap(GPoint point) {
+  if (!s_touch_double_tap_timer) return false;
+  if (s_touch_double_tap_state.screen != s_screen ||
+      s_touch_double_tap_state.alarm_ringing != s_alarm_ringing ||
+      s_touch_double_tap_state.select_action_menu_open != s_select_action_menu_open ||
+      s_touch_double_tap_state.timer_action_menu_open != s_timer_action_menu_open ||
+      s_touch_double_tap_state.creator_palette_open != s_creator_palette_open ||
+      s_touch_double_tap_state.prompt_save_or_once != s_prompt_save_or_once) {
+    return false;
+  }
+
+  int target = touch_current_double_tap_target(point);
+  if (s_alarm_ringing) {
+    AlarmTapZone zone = (AlarmTapZone)target;
+    if (!alarm_zone_requires_double_tap(zone)) return false;
+    if (zone != (AlarmTapZone)s_touch_double_tap_state.target) return false;
+    if (zone == ALARM_TAP_OUTSIDE) {
+      return touch_distance(point, s_touch_double_tap_state.point) <= TOUCH_DOUBLE_TAP_MAX_DIST;
+    }
+    return true;
+  }
+  if (s_screen == SCREEN_SELECT) {
+    if (s_select_action_menu_open || target >= 0) return false;
+    return touch_distance(point, s_touch_double_tap_state.point) <= TOUCH_DOUBLE_TAP_MAX_DIST;
+  }
+  if (s_screen == SCREEN_CREATOR) {
+    if (s_creator_palette_open) return false;
+    if (s_prompt_save_or_once) {
+      if (target >= 0) return false;
+      return touch_distance(point, s_touch_double_tap_state.point) <= TOUCH_DOUBLE_TAP_MAX_DIST;
+    }
+    if (target >= 0 && s_touch_double_tap_state.target >= 0 &&
+        target != s_touch_double_tap_state.target) {
+      return false;
+    }
+    return touch_distance(point, s_touch_double_tap_state.point) <= TOUCH_DOUBLE_TAP_MAX_DIST;
+  }
+  if (s_screen == SCREEN_RUNNING) {
+    if (s_timer_action_menu_open) return false;
+    if (target >= 0 && s_touch_double_tap_state.target >= 0 &&
+        target != s_touch_double_tap_state.target) {
+      return false;
+    }
+    return touch_distance(point, s_touch_double_tap_state.point) <= TOUCH_DOUBLE_TAP_MAX_DIST;
+  }
+  return false;
+}
+
+static void arm_touch_double_tap(GPoint point, int target) {
+  cancel_touch_double_tap();
+  s_touch_double_tap_state = (TouchDoubleTapState){
+    .screen = s_screen,
+    .alarm_ringing = s_alarm_ringing,
+    .select_action_menu_open = s_select_action_menu_open,
+    .timer_action_menu_open = s_timer_action_menu_open,
+    .creator_palette_open = s_creator_palette_open,
+    .prompt_save_or_once = s_prompt_save_or_once,
+    .target = target,
+    .point = point,
+  };
+  s_touch_double_tap_timer = app_timer_register(TOUCH_DOUBLE_TAP_MS,
+                                                 touch_double_tap_timeout, NULL);
+  if (!s_touch_double_tap_timer) {
+    APP_LOG(APP_LOG_LEVEL_ERROR, "Could not schedule touch double-tap detection");
   }
 }
 
@@ -2696,22 +2963,31 @@ static void handle_timer_action_tap(int action) {
 }
 
 static void handle_touch_tap(GPoint point) {
+  if (touch_matches_pending_double_tap(point)) {
+    int matched_target = s_touch_double_tap_state.target;
+    cancel_touch_double_tap();
+    if (s_alarm_ringing && matched_target == ALARM_TAP_TOP) {
+      perform_alarm_action(alarm_action_for_top());
+    } else if (s_alarm_ringing && matched_target == ALARM_TAP_BOTTOM) {
+      perform_alarm_action(alarm_action_for_bottom());
+    } else {
+      select_click_handler(NULL, NULL);
+    }
+    return;
+  }
+  cancel_touch_double_tap();
+
   GPoint center = touch_screen_center();
   if (s_alarm_ringing) {
-    GRect popup = GRect(center.x - 58, center.y - 58, 116, 116);
-    if (!touch_point_in_device_popup(point, popup, 18)) {
-      cancel_alarm_double_tap();
-      return;
-    }
-    int dy = point.y - center.y;
-    if (dy < -18) {
-      cancel_alarm_double_tap();
-      repeat_alarm_timer();
-    } else if (dy > 18) {
-      cancel_alarm_double_tap();
-      snooze_alarm(false);
-    } else {
-      handle_alarm_center_tap();
+    AlarmTapZone zone = touch_alarm_zone_at_point(point);
+    if (alarm_zone_requires_double_tap(zone)) {
+      arm_touch_double_tap(point, (int)zone);
+    } else if (zone == ALARM_TAP_TOP) {
+      perform_alarm_action(alarm_action_for_top());
+    } else if (zone == ALARM_TAP_BOTTOM) {
+      perform_alarm_action(alarm_action_for_bottom());
+    } else if (zone == ALARM_TAP_CENTER) {
+      perform_alarm_action(alarm_action_for_center());
     }
     return;
   }
@@ -2737,7 +3013,10 @@ static void handle_touch_tap(GPoint point) {
       return;
     }
     int index = touch_select_index_at_point(point);
-    if (index < 0) return;
+    if (index < 0) {
+      arm_touch_double_tap(point, -1);
+      return;
+    }
     s_select_index = index;
     sync_select_rotation();
     if (index == 0) open_creator_new();
@@ -2766,7 +3045,10 @@ static void handle_touch_tap(GPoint point) {
     }
     if (s_prompt_save_or_once) {
       GRect popup = GRect(center.x - 56, center.y - 56, 112, 112);
-      if (!touch_point_in_device_popup(point, popup, 18)) return;
+      if (!touch_point_in_device_popup(point, popup, 18)) {
+        arm_touch_double_tap(point, -1);
+        return;
+      }
       if (point.y < center.y) save_and_run_creator_timer();
       else {
         uint32_t duration = (uint32_t)(s_edit_hours * 3600 +
@@ -2776,20 +3058,16 @@ static void handle_touch_tap(GPoint point) {
       }
       return;
     }
-    int start_x = center.x - 57;
-    int field_y = center.y - 22;
     CreatorField fields[] = {
       CREATOR_FIELD_HOURS, CREATOR_FIELD_MINUTES, CREATOR_FIELD_SECONDS
     };
-    for (int i = 0; i < 3; i++) {
-      GRect field = GRect(start_x + i * 40, field_y, 34, 36);
-      if (touch_point_in_rect(point, field)) {
-        s_creator_field = fields[i];
-        s_show_zero_warning = false;
-        mark_canvas_dirty();
-        return;
-      }
+    int field_idx = touch_creator_field_at_point(point);
+    if (field_idx >= 0) {
+      s_creator_field = fields[field_idx];
+      s_show_zero_warning = false;
+      mark_canvas_dirty();
     }
+    arm_touch_double_tap(point, field_idx);
     return;
   }
 
@@ -2816,21 +3094,30 @@ static void handle_touch_tap(GPoint point) {
         s_featured_is_stopwatch = true;
         s_border_shows_stopwatch = true;
         mark_canvas_dirty();
+        arm_touch_double_tap(point, MAX_ACTIVE_TIMERS);
       } else if (s_touch_pause_on_tap) {
         toggle_stopwatch();
+      } else {
+        arm_touch_double_tap(point, MAX_ACTIVE_TIMERS);
       }
       return;
     }
     int idx = touch_running_timer_at_point(point);
-    if (idx < 0) return;
+    if (idx < 0) {
+      arm_touch_double_tap(point, -1);
+      return;
+    }
     RunningItem featured = get_featured_running_item(time(NULL));
     if (featured.is_stopwatch || idx != featured.timer_idx) {
       s_featured_is_stopwatch = false;
       s_featured_active_idx = idx;
       s_border_shows_stopwatch = false;
       mark_canvas_dirty();
+      arm_touch_double_tap(point, idx);
     } else if (s_touch_pause_on_tap) {
       toggle_active_timer(idx);
+    } else {
+      arm_touch_double_tap(point, idx);
     }
   }
 }
@@ -2867,6 +3154,7 @@ static void touch_hold_timeout(void *context) {
   (void)context;
   s_touch_hold_timer = NULL;
   if (!s_touch_is_down || s_touch_non_navigational) return;
+  cancel_touch_double_tap();
   s_touch_long_press_fired = true;
   s_touch_ignore_next_tap = true;
   handle_touch_long_press(s_touch_start_point);
@@ -2887,7 +3175,10 @@ static void touch_service_handler(const TouchEvent *event, void *context) {
     s_touch_start_point = GPoint(event->x, event->y);
     s_wheel_tracking = false;
     s_wheel_drag_moved = false;
-    if (!s_touch_is_down) return;
+    if (!s_touch_is_down) {
+      cancel_touch_double_tap();
+      return;
+    }
     s_touch_hold_timer = app_timer_register(TOUCH_LONG_PRESS_MS,
                                              touch_hold_timeout, NULL);
     if (!s_touch_hold_timer) {
@@ -2942,6 +3233,7 @@ static void touch_service_handler(const TouchEvent *event, void *context) {
           s_select_index = selected;
           s_wheel_drag_moved = true;
           s_touch_ignore_next_tap = true;
+          cancel_touch_double_tap();
           mark_animation_frame_dirty();
         }
       } else {
@@ -2984,10 +3276,15 @@ static void touch_service_handler(const TouchEvent *event, void *context) {
 static void touch_tap_recognizer_handler(const Recognizer *recognizer,
                                          RecognizerEvent event) {
   if (event != RecognizerEvent_Completed || s_touch_non_navigational) return;
+  if (!touch_service_is_enabled()) {
+    cancel_touch_double_tap();
+    return;
+  }
   reset_select_idle_timeout();
   if (s_touch_ignore_next_tap || s_touch_long_press_fired) {
     s_touch_ignore_next_tap = false;
     s_touch_long_press_fired = false;
+    cancel_touch_double_tap();
     return;
   }
   handle_touch_tap(tap_recognizer_get_tap_point(recognizer));
@@ -2996,15 +3293,14 @@ static void touch_tap_recognizer_handler(const Recognizer *recognizer,
 static void touch_swipe_recognizer_handler(const Recognizer *recognizer,
                                            RecognizerEvent event) {
   if (event != RecognizerEvent_Completed || s_touch_non_navigational) return;
+  cancel_touch_double_tap();
   reset_select_idle_timeout();
   SwipeDirection direction = swipe_recognizer_get_direction(recognizer);
   if (s_alarm_ringing) {
     if (direction == SwipeDirection_Up) {
-      cancel_alarm_double_tap();
-      repeat_alarm_timer();
+      perform_alarm_action(alarm_action_for_top());
     } else if (direction == SwipeDirection_Down) {
-      cancel_alarm_double_tap();
-      snooze_alarm(false);
+      perform_alarm_action(alarm_action_for_bottom());
     }
     return;
   }
@@ -3473,6 +3769,17 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
     }
   }
 
+  Tuple *t_alarm_controls = dict_find(iter, MESSAGE_KEY_KEY_ALARM_CONTROLS);
+  if (t_alarm_controls) {
+    int32_t layout = t_alarm_controls->value->int32;
+    if (layout >= ALARM_CONTROLS_PEBBLE_OS && layout <= ALARM_CONTROLS_CLASSIC) {
+      s_alarm_controls = (AlarmControlLayout)layout;
+      persist_write_int(PERSIST_KEY_ALARM_CONTROLS, layout);
+    } else {
+      APP_LOG(APP_LOG_LEVEL_ERROR, "Rejected invalid alarm control layout: %ld", (long)layout);
+    }
+  }
+
   Tuple *t_snooze = dict_find(iter, MESSAGE_KEY_KEY_SNOOZE_MINUTES);
   if (t_snooze) {
     int32_t minutes = t_snooze->value->int32;
@@ -3722,6 +4029,7 @@ static void inbox_received_callback(DictionaryIterator *iter, void *context) {
     dict_find(iter, MESSAGE_KEY_KEY_CLOCK_ALIGN) ||
     dict_find(iter, MESSAGE_KEY_KEY_PIN_THRESHOLD) ||
     dict_find(iter, MESSAGE_KEY_KEY_ALARM_VIBRATION) ||
+    dict_find(iter, MESSAGE_KEY_KEY_ALARM_CONTROLS) ||
     dict_find(iter, MESSAGE_KEY_KEY_SNOOZE_MINUTES) ||
     dict_find(iter, MESSAGE_KEY_KEY_ALARM_FLASH) ||
     dict_find(iter, MESSAGE_KEY_KEY_LCD_REAL_LIGHT) ||
@@ -3895,6 +4203,12 @@ static void init(void) {
       s_alarm_vibration = (AlarmVibration)pattern;
     }
   }
+  if (persist_exists(PERSIST_KEY_ALARM_CONTROLS)) {
+    int layout = persist_read_int(PERSIST_KEY_ALARM_CONTROLS);
+    if (layout >= ALARM_CONTROLS_PEBBLE_OS && layout <= ALARM_CONTROLS_CLASSIC) {
+      s_alarm_controls = (AlarmControlLayout)layout;
+    }
+  }
   if (persist_exists(PERSIST_KEY_ALARM_FLASH)) {
     int enabled = persist_read_int(PERSIST_KEY_ALARM_FLASH);
     if (enabled == 0 || enabled == 1) {
@@ -4001,7 +4315,7 @@ static void init(void) {
 
   tick_timer_service_subscribe(SECOND_UNIT, tick_handler);
   app_message_register_inbox_received(inbox_received_callback);
-  app_message_open(512, 512);
+  app_message_open(768, 512);
   update_stopwatch_ms_timer();
 
   if (launch_reason() == APP_LAUNCH_WAKEUP) {
@@ -4046,7 +4360,7 @@ static void deinit(void) {
   }
 #if defined(PBL_TOUCH)
   if (s_touch_hold_timer) app_timer_cancel(s_touch_hold_timer);
-  if (s_alarm_dismiss_timer) app_timer_cancel(s_alarm_dismiss_timer);
+  cancel_touch_double_tap();
   touch_service_unsubscribe();
   app_touch_navigation_enable(false);
 #endif
